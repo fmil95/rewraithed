@@ -92,6 +92,18 @@ game_fixup(Game/PHYSOBS.c
     FIND    "    model = instance->object->modelList[instance->currentModel];\n\n    startFlg = 0;\n"
     REPLACE "    model = instance->object->modelList[instance->currentModel];\n\n    if (instance->matrix == NULL)\n    {\n        return 0;\n    }\n\n    startFlg = 0;\n")
 
+# 60 FPS: a scripted walk (StateHandlerMoveToPosition) ends once Raziel is
+# closer to his mark than twice his step for the frame. At 60 FPS the step
+# is half as long, so the mark has to be reached twice as closely, and when
+# it lies a little off his line (train3's glide lesson) he could not get
+# there: steering by a fixed fraction each frame, he circled it, the walk
+# never ended and the scene played on with him turning in place. The test
+# uses a 30 FPS step (timeMult is the frame's length, 4096 at 30 FPS), so
+# the walk ends where it does on PSX.
+game_fixup(Game/RAZIEL/PUPPET.c
+    FIND    "        motion = razApplyMotion(In, CurrentSection) * 2;\n"
+    REPLACE "        motion = razApplyMotion(In, CurrentSection) * 2;\n\n        {\n            extern int port_fps_locked(void);\n\n            if (!port_fps_locked() && (gameTrackerX.timeMult > 0) && (gameTrackerX.timeMult < 4096))\n            {\n                motion = (motion * 4096) / gameTrackerX.timeMult;\n            }\n        }\n")
+
 # Dangling pointer: Raziel's save data (abilities, plane, health, mana) is
 # filled in a local of RazielQuery and handed back by address, read by the
 # saver after the function returns. On PSX that stack area is still intact
