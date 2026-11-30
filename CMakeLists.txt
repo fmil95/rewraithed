@@ -2,8 +2,8 @@ cmake_minimum_required(VERSION 3.24)
 
 project(rewraithed LANGUAGES C CXX)
 
-# Shown by the launcher; bump with each release (v0.99p is Beta 16).
-set(REWRAITHED_VERSION "0.99p")
+# Shown by the launcher; bump with each release (v0.99q is Beta 17).
+set(REWRAITHED_VERSION "0.99q")
 
 # Discord Rich Presence: the Application ID of the "Rewraithed" application
 # in the Discord Developer Portal (discord.com/developers/applications).
