@@ -98,6 +98,13 @@ void ProcessArgs(char *baseAreaName, GameTracker *gameTracker)
         gameTracker->gameData.asmData.MorphType = 0;
     }
 
+    /* -allwarp: every warp gate active, as the debug menu's "Activate All
+     * WarpGates" (the original game's -ALLWARP in kain2.arg) */
+    if (port_has_flag("-allwarp"))
+    {
+        gameTracker->streamFlags |= 0x400000;
+    }
+
     /* The debug menu's "Skip First Puppet Show": under1's opening script tests
      * this bit (ATTR_SKIP_PUPPET_SHOW in EVENT.c) and leaves its cutscene out.
      * Nothing clears it. The other scenes don't test it: cutscene_hooks.c. */
