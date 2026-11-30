@@ -8,7 +8,10 @@
  * REWRAITHED_TEST_TP="frame,x,y,z,rotz[,area]": at that frame, put Raziel at
  * (x, y, z) in the area (the "local" position of a recording) facing rotz,
  * for automated runs that need him somewhere in
- * particular (only if he is in that area, when one is given).
+ * particular (only if he is in that area, when one is given). With
+ * REWRAITHED_TEST_TP_WORLD set, (x, y, z) is a world position instead.
+ *
+ * -allglyphs: every glyph and the most mana (all_glyphs below).
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -59,12 +62,47 @@ void port_player_state(char *buf, int size)
         (long)player->currentStreamUnitID, (gameTrackerX.gameFlags & 0x10) ? "off" : "on", (long)theCamera.mode);
 }
 
+/* -allglyphs: every glyph, and mana at the debug menu's highest level (6,
+ * 24 mana), as its Glyph Abilities "ALL" and MANA LEVEL do. Given once
+ * Raziel exists, again if he is set up anew (a new area or a loaded game). */
+#define ALL_GLYPHS      0x01FC0000
+#define MANA_LEVEL_MAX  6
+
+extern unsigned long debugRazielFlags1;
+int port_has_flag(const char *name);
+void RAZIEL_DebugManaSetMax(long manaScale);
+
+static void all_glyphs(void)
+{
+    static Instance *given;
+    static int flag = -1;
+
+    if (flag < 0)
+    {
+        flag = port_has_flag("-allglyphs");
+    }
+
+    if (!flag || (gameTrackerX.playerInstance == NULL) || (gameTrackerX.playerInstance == given))
+    {
+        return;
+    }
+
+    given = gameTrackerX.playerInstance;
+
+    debugRazielFlags1 |= ALL_GLYPHS;
+    RAZIEL_DebugManaSetMax(MANA_LEVEL_MAX);
+
+    printf("[rewraithed] -allglyphs: all glyphs, mana level %d\n", MANA_LEVEL_MAX);
+}
+
 void port_test_teleport(int frame)
 {
     const char *tp = getenv("REWRAITHED_TEST_TP");
     Instance *player = gameTrackerX.playerInstance;
     char area[32];
     int f, x, y, z, r, n;
+
+    all_glyphs();
 
     if ((tp == NULL) || (player == NULL))
     {
@@ -88,7 +126,11 @@ void port_test_teleport(int frame)
     {
         long ox = 0, oy = 0, oz = 0;
 
-        area_offset(player, &ox, &oy, &oz);
+        /* REWRAITHED_TEST_TP_WORLD: the position is a world one */
+        if (getenv("REWRAITHED_TEST_TP_WORLD") == NULL)
+        {
+            area_offset(player, &ox, &oy, &oz);
+        }
 
         player->position.x = (short)(x + ox);
         player->position.y = (short)(y + oy);
