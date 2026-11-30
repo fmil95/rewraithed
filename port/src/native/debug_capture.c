@@ -108,6 +108,105 @@ static void save_framebuffer(const char *path)
     free(pixels);
 }
 
+/* --- recording (Debug builds): Insert starts and stops saving every frame shown,
+ * at half the window's size, as recording/frame_<n>.bmp next to the game,
+ * up to RECORD_MAX frames. For catching what only shows for a moment. */
+#ifndef NDEBUG
+#include <direct.h>
+
+#define RECORD_MAX  600
+
+void port_osd_note(const char *fmt, ...);
+
+static int recording;
+static int recorded;
+static int record_run;
+
+static void record_frame(void)
+{
+    static unsigned char *pixels, *half;
+    static int bufW, bufH;
+    char path[1024];
+    char *base;
+    int w = g_windowWidth, h = g_windowHeight, hw = w / 2, hh = h / 2, x, y;
+    SDL_Surface *surface;
+
+    if ((w != bufW) || (h != bufH))
+    {
+        free(pixels);
+        free(half);
+        pixels = malloc((size_t)w * h * 4);
+        half = malloc((size_t)hw * hh * 3);
+        bufW = w;
+        bufH = h;
+    }
+
+    glReadPixels(0, 0, w, h, GL_BGRA, GL_UNSIGNED_BYTE, pixels);
+
+    /* every other pixel, top row first */
+    for (y = 0; y < hh; y++)
+    {
+        const unsigned char *src = pixels + ((size_t)(h - 1 - (y * 2)) * w * 4);
+        unsigned char *dst = half + ((size_t)y * hw * 3);
+
+        for (x = 0; x < hw; x++)
+        {
+            dst[x * 3 + 0] = src[x * 8 + 0];
+            dst[x * 3 + 1] = src[x * 8 + 1];
+            dst[x * 3 + 2] = src[x * 8 + 2];
+        }
+    }
+
+    base = SDL_GetBasePath();
+    SDL_snprintf(path, sizeof(path), "%srecording", base ? base : "");
+    _mkdir(path);
+    SDL_snprintf(path, sizeof(path), "%srecording/frame_%02d_%04d.bmp", base ? base : "", record_run, recorded);
+    SDL_free(base);
+
+    surface = SDL_CreateRGBSurfaceFrom(half, hw, hh, 24, hw * 3, 0x00FF0000, 0x0000FF00, 0x000000FF, 0);
+    SDL_SaveBMP(surface, path);
+    SDL_FreeSurface(surface);
+}
+
+static void record_update(void)
+{
+    static int wasDown;
+    const Uint8 *keys = SDL_GetKeyboardState(NULL);
+    int down = (keys != NULL) && keys[SDL_SCANCODE_INSERT];
+
+    if (down && !wasDown)
+    {
+        recording = !recording;
+
+        if (recording)
+        {
+            record_run++;
+            recorded = 0;
+            printf("[rewraithed] recording frames (run %d)\n", record_run);
+        }
+        else
+        {
+            printf("[rewraithed] recording stopped: %d frames\n", recorded);
+            port_osd_note("Recording stopped: %d frames", recorded);
+        }
+    }
+
+    wasDown = down;
+
+    if (recording)
+    {
+        record_frame();
+
+        if (++recorded >= RECORD_MAX)
+        {
+            recording = 0;
+            printf("[rewraithed] recording stopped: %d frames (the most)\n", recorded);
+            port_osd_note("Recording stopped: %d frames", recorded);
+        }
+    }
+}
+#endif
+
 void port_watchdog_kick(void);
 
 static int frame_count;
@@ -219,6 +318,10 @@ void port_debug_frame(void)
     port_watchdog_kick();
 
     apply_keys();
+
+#ifndef NDEBUG
+    record_update();
+#endif
 
     if ((shot_count > 0) && ((frame_count % 120) == 0))
     {
