@@ -31,6 +31,7 @@ extern int port_find_disc(char *out, size_t size);
 extern int g_cfg_dithering;
 extern int g_cfg_pillarbox;
 extern void PsyX_PortSetBorderless(void);
+extern void PsyX_PortRaiseWindow(void);
 extern void PsyX_PortSetFullscreenMode(int width, int height, int refresh);
 
 /* PsyCross */
@@ -413,6 +414,9 @@ int main(int argc, char **argv)
     {
         PsyX_PortSetFullscreenMode(port_settings.width, port_settings.height, port_settings.refresh);
     }
+
+    /* in front, with the keyboard, as soon as it is made */
+    PsyX_PortRaiseWindow();
 
     port_setup_vsync_pacing(port_settings.vsync);
 

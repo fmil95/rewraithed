@@ -763,6 +763,66 @@ static int save(void)
     return 1;
 }
 
+typedef struct
+{
+    DWORD pid;
+    HWND found;
+} GameWindowSearch;
+
+static BOOL CALLBACK find_game_window(HWND hwnd, LPARAM lp)
+{
+    GameWindowSearch *search = (GameWindowSearch *)lp;
+    DWORD pid = 0;
+
+    GetWindowThreadProcessId(hwnd, &pid);
+
+    if ((pid == search->pid) && IsWindowVisible(hwnd) && (GetWindow(hwnd, GW_OWNER) == NULL))
+    {
+        search->found = hwnd;
+        return FALSE;
+    }
+
+    return TRUE;
+}
+
+/* Waits (up to 10 s, or until the game ends) for the game's window to
+ * show, then puts it in front with the keyboard, while the launcher is
+ * still the window in front and so may. */
+static void focus_game_window(const PROCESS_INFORMATION *pi)
+{
+    GameWindowSearch search;
+    DWORD start = GetTickCount();
+
+    search.pid = pi->dwProcessId;
+    search.found = NULL;
+
+    while ((GetTickCount() - start) < 10000)
+    {
+        MSG msg;
+
+        if (WaitForSingleObject(pi->hProcess, 0) == WAIT_OBJECT_0)
+        {
+            return;
+        }
+
+        EnumWindows(find_game_window, (LPARAM)&search);
+
+        if (search.found != NULL)
+        {
+            SetForegroundWindow(search.found);
+            return;
+        }
+
+        /* the launcher's window still answers (painting) meanwhile */
+        while (PeekMessageW(&msg, NULL, WM_PAINT, WM_PAINT, PM_REMOVE))
+        {
+            DispatchMessageW(&msg);
+        }
+
+        Sleep(50);
+    }
+}
+
 static int play(void)
 {
     wchar_t exe[MAX_PATH];
@@ -817,6 +877,14 @@ static int play(void)
             L"Rewraithed", MB_ICONERROR);
         return 0;
     }
+
+    /* Windows lets a program take the foreground only if the one in front
+     * allows it, and once the launcher closes the window behind it is in
+     * front: so the launcher waits for the game's window and puts it in
+     * front itself, with the keyboard (the game raises it too:
+     * PsyX_PortRaiseWindow). */
+    AllowSetForegroundWindow(pi.dwProcessId);
+    focus_game_window(&pi);
 
     CloseHandle(pi.hThread);
     CloseHandle(pi.hProcess);
