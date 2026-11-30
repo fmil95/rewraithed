@@ -856,9 +856,89 @@ void PsyX_PortStoreWindowToVRAM(int x, int y, int w, int h)
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, drawFbo);
 }
 
+/* --- fog as the PSX's 15-bit screen shows it ------------------------------
+ * The colour the frame's background is cleared to (the fog colour, rounded
+ * by the game to the middle of a 5-bit step), set while the frame is built
+ * (GAMELOOP.c, see port/fixups.cmake) and read by the shaders (u_fogSnap):
+ * anything drawn in the same 5-bit step of it is drawn as it. Off again
+ * after each frame is shown, so only frames that set it use it. */
+static float fogSnap[4];
+static int fogSnapVersion = 1;
+
+void port_fog_snap(long color)
+{
+    float r = (float)(color & 0xFF) / 255.0f;
+    float g = (float)((color >> 8) & 0xFF) / 255.0f;
+    float b = (float)((color >> 16) & 0xFF) / 255.0f;
+    float on = ((color & 0xFFFFFF) != 0) ? 1.0f : 0.0f;
+
+    if ((fogSnap[0] != r) || (fogSnap[1] != g) || (fogSnap[2] != b) || (fogSnap[3] != on))
+    {
+        fogSnap[0] = r;
+        fogSnap[1] = g;
+        fogSnap[2] = b;
+        fogSnap[3] = on;
+        fogSnapVersion++;
+    }
+}
+
+static void fog_snap_new_frame(void)
+{
+    if (fogSnap[3] != 0.0f)
+    {
+        fogSnap[3] = 0.0f;
+        fogSnapVersion++;
+    }
+}
+
+/* the colour into the shader in use (PsyX_render.cpp, GR_SetTexture) */
+void PsyX_PortApplyFogSnap(void)
+{
+    static GLuint programs[8];
+    static GLint locations[8];
+    static int versions[8];
+    GLint program = 0;
+    int i;
+
+    glGetIntegerv(GL_CURRENT_PROGRAM, &program);
+
+    if (program == 0)
+    {
+        return;
+    }
+
+    for (i = 0; i < 8; i++)
+    {
+        if ((programs[i] == (GLuint)program) || (programs[i] == 0))
+        {
+            break;
+        }
+    }
+
+    if (i == 8)
+    {
+        return;
+    }
+
+    if (programs[i] == 0)
+    {
+        programs[i] = (GLuint)program;
+        locations[i] = glGetUniformLocation((GLuint)program, "u_fogSnap");
+        versions[i] = 0;
+    }
+
+    if ((locations[i] >= 0) && (versions[i] != fogSnapVersion))
+    {
+        glUniform4f(locations[i], fogSnap[0], fogSnap[1], fogSnap[2], fogSnap[3]);
+        versions[i] = fogSnapVersion;
+    }
+}
+
 /* a new frame: the next one may need it again (PsyX_PortAfterSwap) */
 static void feedback_new_frame(void)
 {
+    fog_snap_new_frame();
+
     feedbackDone = 0;
     drawnSinceCopy = 0;
 }

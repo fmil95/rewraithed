@@ -104,6 +104,37 @@ game_fixup(Game/RAZIEL/PUPPET.c
     FIND    "        motion = razApplyMotion(In, CurrentSection) * 2;\n"
     REPLACE "        motion = razApplyMotion(In, CurrentSection) * 2;\n\n        {\n            extern int port_fps_locked(void);\n\n            if (!port_fps_locked() && (gameTrackerX.timeMult > 0) && (gameTrackerX.timeMult < 4096))\n            {\n                motion = (motion * 4096) / gameTrackerX.timeMult;\n            }\n        }\n")
 
+# Fog, as the PSX's 15-bit screen shows it. In the distance, an opening
+# into the next area shows the background (GAMELOOP.c's clear colour, the
+# fog colour rounded to the middle of a 5-bit step) next to walls fogged
+# almost but not quite fully, a shade or two off it. On PSX both land on the
+# same 5-bit colour and nothing shows; at 8 bits a channel a flat shape stood
+# out where each doorway is (out5, Material realm). So each frame the game
+# tells the renderer that colour (port_fog_snap, port/psycross/psyx_port.cpp),
+# and the shaders draw any colour in the same 5-bit step of it, all three
+# channels, as that colour, as the PSX does. Only when the game rounded it
+# (otherwise it keeps changing, at dawn and dusk and while shifting
+# realms), and not for black.
+game_fixup(Game/GAMELOOP.c
+    FIND    "            depthQBackColor = (depthQBackColor & 0xFFF8F8F8) | 0x40404;\n"
+    REPLACE "            depthQBackColor = (depthQBackColor & 0xFFF8F8F8) | 0x40404;\n\n            {\n                extern void port_fog_snap(long color);\n\n                port_fog_snap(depthQBackColor);\n            }\n")
+
+psycross_fixup(render/PsyX_render.cpp
+    FIND    "\t\t\"\tconst mat4 c_dither = mat4(\\n\"\\\n"
+    REPLACE "\t\t\"\tuniform vec4 u_fogSnap;\\n\"\\\n\t\t\"\tvec4 fogSnap(vec4 color) {\\n\"\\\n\t\t\"\t\tif (u_fogSnap.w > 0.5) {\\n\"\\\n\t\t\"\t\t\tvec3 a = floor(clamp(color.rgb, 0.0, 1.0) * 255.0 + 0.5);\\n\"\\\n\t\t\"\t\t\tvec3 f = floor(u_fogSnap.rgb * 255.0 + 0.5);\\n\"\\\n\t\t\"\t\t\tif (all(equal(floor(a / 8.0), floor(f / 8.0)))) { color.rgb = u_fogSnap.rgb; }\\n\"\\\n\t\t\"\t\t}\\n\"\\\n\t\t\"\t\treturn color;\\n\"\\\n\t\t\"\t}\\n\"\\\n\t\t\"\tconst mat4 c_dither = mat4(\\n\"\\\n")
+
+psycross_fixup(render/PsyX_render.cpp
+    FIND    "\t\"\t\tfragColor = dither(color * v_color);\\n\"\\\n"
+    REPLACE "\t\"\t\tfragColor = fogSnap(dither(color * v_color));\\n\"\\\n")
+
+psycross_fixup(render/PsyX_render.cpp
+    FIND    "void GR_SetTexture(TextureID texture, TexFormat texFormat)\n{\n"
+    REPLACE "extern \"C\" void PsyX_PortApplyFogSnap(void);\n\nvoid GR_SetTexture(TextureID texture, TexFormat texFormat)\n{\n")
+
+psycross_fixup(render/PsyX_render.cpp
+    FIND    "\tif (g_dbg_texturelessMode) {\n\t\ttexture = g_whiteTexture;\n\t}\n"
+    REPLACE "\tPsyX_PortApplyFogSnap();\n\n\tif (g_dbg_texturelessMode) {\n\t\ttexture = g_whiteTexture;\n\t}\n")
+
 # Dangling pointer: Raziel's save data (abilities, plane, health, mana) is
 # filled in a local of RazielQuery and handed back by address, read by the
 # saver after the function returns. On PSX that stack area is still intact
