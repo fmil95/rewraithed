@@ -386,8 +386,17 @@ static void build_ui(HWND hwnd)
     combo_row(hwnd, L"Dithering", 336, y, 144, 484, 144, ID_DITHER,
         L"The PlayStation's dot pattern that hides color banding. Off gives smoother colors, On looks like the original.");
     y += 36;
+#ifdef NDEBUG
+    /* the debug menu crashes the Release build: Debug builds only */
+    yes_no_row(hwnd, L"Enable Debug Menu", 336, y, 144, 484, ID_DEBUG_YES,
+        L"Only available in the Debug build: the debug menu crashes this one. To use it, download the Debug build "
+        L"(the _debug-win32 zip of the release).");
+    EnableWindow(GetDlgItem(hwnd, ID_DEBUG_YES), FALSE);
+    EnableWindow(GetDlgItem(hwnd, ID_DEBUG_NO), FALSE);
+#else
     yes_no_row(hwnd, L"Enable Debug Menu", 336, y, 144, 484, ID_DEBUG_YES,
         L"Opens the game's debug menu. In game, press Backspace, or Attack and Feed at the same time.");
+#endif
     y += 36;
     yes_no_row(hwnd, L"Enable Logging", 336, y, 144, 484, ID_LOG_YES,
         L"Writes what the game does to rewraithed.log next to the game, including the details of a crash, "
@@ -644,7 +653,11 @@ static void show_settings(void)
     combo_set(ID_AREA, sel);
     combo_set(ID_SKIP, settings.skipIntros);
     combo_set(ID_DITHER, settings.dithering ? 1 : 0);
+#ifdef NDEBUG
+    yes_no_set(ID_DEBUG_YES, 0);                /* Debug builds only */
+#else
     yes_no_set(ID_DEBUG_YES, settings.debugMenu);
+#endif
     yes_no_set(ID_LOG_YES, settings.logging);
     yes_no_set(ID_DISCORD_YES, settings.discordPresence);
 
@@ -719,7 +732,9 @@ static void read_settings(void)
     settings.skipIntros = combo_get(ID_SKIP);
     settings.dithering = combo_get(ID_DITHER) == 1;
     settings.preloadChunks = 0;
-    settings.debugMenu = yes_no_get(ID_DEBUG_YES);
+#ifndef NDEBUG
+    settings.debugMenu = yes_no_get(ID_DEBUG_YES);  /* a Release launcher keeps it as saved */
+#endif
     settings.logging = yes_no_get(ID_LOG_YES);
     settings.discordPresence = yes_no_get(ID_DISCORD_YES);
     settings.dcModels = yes_no_get(ID_DC_YES);

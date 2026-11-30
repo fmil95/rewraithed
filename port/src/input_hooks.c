@@ -106,5 +106,11 @@ int port_debug_key_pressed(void)
 
     wasDown = down;
 
+#ifdef NDEBUG
+    /* the debug menu crashes the Release build: Debug builds only */
+    (void)pressed;
+    return 0;
+#else
     return pressed && (port_settings.debugMenu || port_has_flag("-debugmenu"));
+#endif
 }
