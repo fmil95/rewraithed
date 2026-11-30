@@ -18,6 +18,13 @@
  * behind the bevel every time, near enough to stay in front of the view of the
  * destination, which the gate draws 128 units behind its opening
  * (GetFogColor's s_zval). It looks the same, a hair smaller.
+ *
+ * And near enough to stay inside the gate. under3's gate is a passage with an
+ * opening on each side, 56 units apart: pushed further than that (112 at
+ * first), the swirl ended up out in the room behind, and as it faded out that
+ * room showed through instead of the destination. 64 is the least that still
+ * keeps cathy62's bevel whole (48 does not), and under3 shows the
+ * destination with it.
  */
 #include "common.h"
 #include "Game/CAMERA.h"
@@ -27,7 +34,7 @@
 
 extern GameTracker gameTrackerX;
 
-#define WARP_COVER_PUSH     112
+#define WARP_COVER_PUSH     64
 #define MAX_COVERS          8
 #define OBJECT_WARP_FACE    23      /* objectAccess: the warp gates' cloud cover */
 
