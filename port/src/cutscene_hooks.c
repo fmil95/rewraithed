@@ -1,5 +1,5 @@
 /*
- * Skipping in-engine cutscenes: hold Cross for 2 seconds during one, or all
+ * Skipping in-engine cutscenes: hold Cross for 1 second during one, or all
  * of them with -skipcutscene or the debug menu's "Skip All Puppet Shows"
  * (debugFlags2 0x800000, which nothing else reads any more).
  * (Original definitions renamed to <name>_psx through port/overrides.txt.)
@@ -37,7 +37,7 @@ void putVoiceCommand(XAVoiceTracker *vt, unsigned char voiceCmd, unsigned char n
 extern GameTracker gameTrackerX;
 extern XAVoiceTracker voiceTracker;
 
-#define SKIP_HOLD_MS            2000        /* how long Cross is held to skip */
+#define SKIP_HOLD_MS            1000        /* how long Cross is held to skip */
 #define PAD_CROSS               0x4000
 #define SKIP_UPDATES_PER_FRAME  2000        /* about a minute of scene a frame */
 #define SKIP_LIMIT              (30 * 60 * 5)   /* give up after 5 minutes of game time in one scene */
