@@ -117,6 +117,7 @@ static void save_framebuffer(const char *path)
 #define RECORD_MAX  600
 
 void port_osd_note(const char *fmt, ...);
+void port_player_state(char *buf, int size);    /* debug_player.c */
 
 static int recording;
 static int recorded;
@@ -166,6 +167,26 @@ static void record_frame(void)
     surface = SDL_CreateRGBSurfaceFrom(half, hw, hh, 24, hw * 3, 0x00FF0000, 0x0000FF00, 0x000000FF, 0);
     SDL_SaveBMP(surface, path);
     SDL_FreeSurface(surface);
+
+    /* and where Raziel is, a line a frame in frame_<run>.txt */
+    {
+        char state[256];
+        FILE *f;
+
+        port_player_state(state, sizeof(state));
+
+        base = SDL_GetBasePath();
+        SDL_snprintf(path, sizeof(path), "%srecording/frame_%02d.txt", base ? base : "", record_run);
+        SDL_free(base);
+
+        f = fopen(path, (recorded == 0) ? "w" : "a");
+
+        if (f != NULL)
+        {
+            fprintf(f, "%04d %s\n", recorded, state);
+            fclose(f);
+        }
+    }
 }
 
 static void record_update(void)
@@ -322,6 +343,12 @@ void port_debug_frame(void)
 #ifndef NDEBUG
     record_update();
 #endif
+
+    {
+        void port_test_teleport(int frame);     /* debug_player.c */
+
+        port_test_teleport(frame_count);
+    }
 
     if ((shot_count > 0) && ((frame_count % 120) == 0))
     {
