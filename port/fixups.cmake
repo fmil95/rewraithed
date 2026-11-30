@@ -945,12 +945,12 @@ game_fixup(Game/GAMELOOP.c
 
 # Polygons textured from the buffer being drawn (the see-through urn Raziel
 # aims to throw is drawn as the picture behind it): on the first such
-# polygon of a frame, what is collected so far is drawn and the window is
-# copied into that buffer's place in VRAM (port/psycross/psyx_port.cpp,
-# PsyX_PortReadsDrawBuffer), and the rest of the frame reads it from there.
+# polygon, what is collected so far is drawn and the window is copied into that buffer's place in VRAM (port/psycross/psyx_port.cpp,
+# PsyX_PortReadsDrawBuffer); again for a later one if other polygons were
+# collected in between (every batch is reported, untextured ones as -1).
 psycross_fixup(gpu/PsyX_GPU.cpp
     FIND    "static void AddSplit(bool semiTrans, bool textured)\n{\n\tint tpage = activeDrawEnv.tpage;\n"
-    REPLACE "extern \"C\" int PsyX_PortReadsDrawBuffer(int tpage, const RECT16 *clip);\nextern \"C\" void PsyX_PortStoreWindowToVRAM(int x, int y, int w, int h);\nvoid DrawAllSplits();\nvoid GR_UpdateVRAM();\n\nstatic void AddSplit(bool semiTrans, bool textured)\n{\n\tif (textured && !g_DrawPrimMode && PsyX_PortReadsDrawBuffer(activeDrawEnv.tpage, &activeDrawEnv.clip))\n\t{\n\t\tGPUDrawSplit& lastSplit = g_splits[g_splitIndex];\n\t\tlastSplit.numVerts = g_vertexIndex - lastSplit.startVertex;\n\n\t\tDrawAllSplits();\n\t\tPsyX_PortStoreWindowToVRAM(activeDrawEnv.clip.x, activeDrawEnv.clip.y, activeDrawEnv.clip.w, activeDrawEnv.clip.h);\n\t\tGR_UpdateVRAM();\n\t}\n\n\tint tpage = activeDrawEnv.tpage;\n")
+    REPLACE "extern \"C\" int PsyX_PortReadsDrawBuffer(int tpage, const RECT16 *clip);\nextern \"C\" void PsyX_PortStoreWindowToVRAM(int x, int y, int w, int h);\nvoid DrawAllSplits();\nvoid GR_UpdateVRAM();\n\nstatic void AddSplit(bool semiTrans, bool textured)\n{\n\tif (!g_DrawPrimMode && PsyX_PortReadsDrawBuffer(textured ? activeDrawEnv.tpage : -1, &activeDrawEnv.clip))\n\t{\n\t\tGPUDrawSplit& lastSplit = g_splits[g_splitIndex];\n\t\tlastSplit.numVerts = g_vertexIndex - lastSplit.startVertex;\n\n\t\tDrawAllSplits();\n\t\tPsyX_PortStoreWindowToVRAM(activeDrawEnv.clip.x, activeDrawEnv.clip.y, activeDrawEnv.clip.w, activeDrawEnv.clip.h);\n\t\tGR_UpdateVRAM();\n\t}\n\n\tint tpage = activeDrawEnv.tpage;\n")
 
 
 # Raziel's shadow is a fan of ten triangles around his feet, each sorted

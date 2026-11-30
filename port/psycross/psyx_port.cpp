@@ -29,8 +29,24 @@
 extern SDL_Window *g_window;   /* PsyX_render.cpp */
 extern "C" DISPENV activeDispEnv;   /* PsyX_GPU.cpp */
 void GR_CopyRGBAFramebufferToVRAM(unsigned int *src, int x, int y, int w, int h, int update_vram, int flip_y);
+extern unsigned short vram[VRAM_WIDTH * VRAM_HEIGHT];   /* PsyX_render.cpp: VRAM as the CPU keeps it */
 
 extern "C" {
+
+/* The game's window brought to the front and given the keyboard, once it
+ * is made: started from the launcher, it would otherwise open behind
+ * whatever window had the focus (the launcher allows it to take the
+ * foreground: port/launcher/launcher.c). */
+void PsyX_PortRaiseWindow(void)
+{
+    if (g_window == NULL)
+    {
+        return;
+    }
+
+    SDL_ShowWindow(g_window);
+    SDL_RaiseWindow(g_window);
+}
 
 /* Borderless fullscreen at the desktop's own resolution. */
 void PsyX_PortSetBorderless(void)
@@ -571,7 +587,7 @@ int PsyX_PortRestoreShownFrame(void)
     return 1;
 }
 
-static void store_fbo_to_vram(GLuint srcFbo, int srcW, int srcH, int x, int y, int w, int h);
+static void store_fbo_to_vram(GLuint srcFbo, int srcW, int srcH, int x, int y, int w, int h, int uploadNow);
 
 /* Writes the last frame shown into VRAM at (x, y, w, h), scaled to it. */
 void PsyX_PortStoreShownFrame(int x, int y, int w, int h)
@@ -581,7 +597,7 @@ void PsyX_PortStoreShownFrame(int x, int y, int w, int h)
         return;
     }
 
-    store_fbo_to_vram(shownFbo, shownW, shownH, x, y, w, h);
+    store_fbo_to_vram(shownFbo, shownW, shownH, x, y, w, h, 0);
 }
 
 /* --- textures read from the buffer being drawn ------------------------------
@@ -593,27 +609,202 @@ void PsyX_PortStoreShownFrame(int x, int y, int w, int h)
  * frame textured from the draw buffer (PsyX_GPU.cpp, AddSplit), what is
  * collected so far is drawn, and the window is copied into the draw
  * buffer's place in VRAM (PsyX_PortStoreWindowToVRAM) for the rest. */
-static int feedbackDone;    /* this frame */
+static int feedbackDone;    /* copied this frame */
+static int drawnSinceCopy;  /* other polygons collected since that copy */
 
 extern "C" int port_feedback_allowed(int pageY);     /* port/src/gpu_hooks.c */
 
+/* Called for each new batch of polygons (AddSplit), with its texture page,
+ * or -1 for untextured ones. 1: copy the window into VRAM before it. Every
+ * batch textured from the draw buffer reads what is drawn up to it, as on
+ * PSX, so it is copied again when other polygons were collected since the
+ * last copy: the force orb's rings (FX_DrawRing2, boss2) are drawn as the
+ * picture behind them, a polygon at a time at their own depths, and with
+ * one copy at the farthest they all showed the frame from before the rest
+ * of the room was drawn, mostly missing. */
 int PsyX_PortReadsDrawBuffer(int tpage, const RECT16 *clip)
 {
     int px = (tpage & 0xF) * 64;
     int py = ((tpage >> 4) & 1) * 256;
 
-    if (feedbackDone || (tpage & 0x8000) || (((tpage >> 7) & 3) != 2) || !port_feedback_allowed(py))
+    if ((tpage < 0) || (tpage & 0x8000) || (((tpage >> 7) & 3) != 2) || !port_feedback_allowed(py) ||
+        /* the 256 x 256 texture page overlaps the area being drawn */
+        (px >= clip->x + clip->w) || (px + 256 <= clip->x) || (py >= clip->y + clip->h) || (py + 256 <= clip->y))
     {
+        drawnSinceCopy = 1;
         return 0;
     }
 
-    /* the 256 x 256 texture page overlaps the area being drawn */
-    if ((px >= clip->x + clip->w) || (px + 256 <= clip->x) || (py >= clip->y + clip->h) || (py + 256 <= clip->y))
+    if (feedbackDone && !drawnSinceCopy)
     {
         return 0;
     }
 
     feedbackDone = 1;
+    drawnSinceCopy = 0;
+    return 1;
+}
+
+/* The picture in srcTex (first row at the top) drawn straight into the VRAM
+ * texture the next polygons read, at (x, y, w, h), each texel packed as
+ * GR_CopyRGBAFramebufferToVRAM packs it: no read back to the CPU, which
+ * stalled until the GPU had drawn everything before it, up to some 30 times
+ * a frame for the force orb's rings. The CPU's copy of VRAM keeps what it
+ * had: the next full upload (GR_UpdateVRAM) puts that back, and by then the
+ * frame is over. Returns 0 if it can't be done (the caller reads back). */
+static int draw_into_vram(GLuint srcTex, int x, int y, int w, int h)
+{
+    static GLuint program;
+    static GLuint vao;
+    static GLuint vbo;
+    static GLuint fbo;
+    static int ready;
+    GLint oldProgram, oldVao, oldTexture, oldActive, oldBuffer, oldDrawFbo, viewport[4];
+    GLboolean blend, depth, scissor, stencil, cull;
+
+    if ((x < 0) || (y < 0) || (w <= 0) || (h <= 0) || (x + w > VRAM_WIDTH) || (y + h > VRAM_HEIGHT))
+    {
+        return 0;
+    }
+
+    if (ready == 0)
+    {
+        static const char *vs_src =
+            "#version 140\n"
+            "in vec2 a_pos;\n"
+            "out vec2 v_uv;\n"
+            "void main()\n"
+            "{\n"
+            "    v_uv = (a_pos + 1.0) * 0.5;\n"
+            "    gl_Position = vec4(a_pos, 0.0, 1.0);\n"
+            "}\n";
+        /* 5 bits a channel, the first one read into the high bits, the
+         * mask bit as that function sets it ((r == g) == b), stored as the
+         * two bytes GR_UpdateVRAM uploads (GL_RG, normalised) */
+        static const char *fs_src =
+            "#version 140\n"
+            "in vec2 v_uv;\n"
+            "out vec4 o_color;\n"
+            "uniform sampler2D u_tex;\n"
+            "void main()\n"
+            "{\n"
+            "    vec3 c = texture(u_tex, v_uv).rgb;\n"
+            "    int r8 = int(floor(c.r * 255.0 + 0.5));\n"
+            "    int g8 = int(floor(c.g * 255.0 + 0.5));\n"
+            "    int b8 = int(floor(c.b * 255.0 + 0.5));\n"
+            "    int lo5 = r8 >> 3;\n"
+            "    int mid5 = g8 >> 3;\n"
+            "    int hi5 = b8 >> 3;\n"
+            "    int eq = (lo5 == mid5) ? 1 : 0;\n"
+            "    int a = (eq == hi5) ? 1 : 0;\n"
+            "    int v = lo5 | (mid5 << 5) | (hi5 << 10) | (a << 15);\n"
+            "    o_color = vec4(float(v & 255) / 255.0, float((v >> 8) & 255) / 255.0, 0.0, 1.0);\n"
+            "}\n";
+        static const float quad[] = { -1, -1, 1, -1, -1, 1, 1, 1 };
+        GLuint vs = glCreateShader(GL_VERTEX_SHADER);
+        GLuint fs = glCreateShader(GL_FRAGMENT_SHADER);
+        GLint ok = 0;
+        GLint vao0 = 0;
+        GLint buf0 = 0;
+
+        glShaderSource(vs, 1, &vs_src, NULL);
+        glCompileShader(vs);
+        glShaderSource(fs, 1, &fs_src, NULL);
+        glCompileShader(fs);
+
+        program = glCreateProgram();
+        glAttachShader(program, vs);
+        glAttachShader(program, fs);
+        glBindAttribLocation(program, 0, "a_pos");
+        glLinkProgram(program);
+        glDeleteShader(vs);
+        glDeleteShader(fs);
+        glGetProgramiv(program, GL_LINK_STATUS, &ok);
+
+        if (!ok)
+        {
+            ready = -1;
+            return 0;
+        }
+
+        glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &vao0);
+        glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &buf0);
+        glGenVertexArrays(1, &vao);
+        glGenBuffers(1, &vbo);
+        glBindVertexArray(vao);
+        glBindBuffer(GL_ARRAY_BUFFER, vbo);
+        glBufferData(GL_ARRAY_BUFFER, sizeof(quad), quad, GL_STATIC_DRAW);
+        glEnableVertexAttribArray(0);
+        glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, NULL);
+        glBindVertexArray(vao0);
+        glBindBuffer(GL_ARRAY_BUFFER, buf0);
+        glGenFramebuffers(1, &fbo);
+        ready = 1;
+    }
+
+    if (ready < 0)
+    {
+        return 0;
+    }
+
+    glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &oldDrawFbo);
+
+    /* the VRAM texture in use changes with each full upload */
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, fbo);
+    glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, g_vramTexture, 0);
+
+    if (glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
+    {
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, oldDrawFbo);
+        ready = -1;
+        return 0;
+    }
+
+    glGetIntegerv(GL_CURRENT_PROGRAM, &oldProgram);
+    glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &oldVao);
+    glGetIntegerv(GL_ACTIVE_TEXTURE, &oldActive);
+    glActiveTexture(GL_TEXTURE0);
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &oldTexture);
+    glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &oldBuffer);
+    glGetIntegerv(GL_VIEWPORT, viewport);
+    blend = glIsEnabled(GL_BLEND);
+    depth = glIsEnabled(GL_DEPTH_TEST);
+    scissor = glIsEnabled(GL_SCISSOR_TEST);
+    stencil = glIsEnabled(GL_STENCIL_TEST);
+    cull = glIsEnabled(GL_CULL_FACE);
+
+    glDisable(GL_BLEND);
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_SCISSOR_TEST);
+    glDisable(GL_STENCIL_TEST);
+    glDisable(GL_CULL_FACE);
+
+    /* texture row 0 is VRAM row 0, the top of the picture */
+    glViewport(x, y, w, h);
+    glUseProgram(program);
+    glUniform1i(glGetUniformLocation(program, "u_tex"), 0);
+    glBindTexture(GL_TEXTURE_2D, srcTex);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glBindVertexArray(vao);
+    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+
+    glUseProgram(oldProgram);
+    glBindVertexArray(oldVao);
+    glBindBuffer(GL_ARRAY_BUFFER, oldBuffer);
+    glBindTexture(GL_TEXTURE_2D, oldTexture);
+    glActiveTexture(oldActive);
+    glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, oldDrawFbo);
+
+    if (blend) glEnable(GL_BLEND);
+    if (depth) glEnable(GL_DEPTH_TEST);
+    if (scissor) glEnable(GL_SCISSOR_TEST);
+    if (stencil) glEnable(GL_STENCIL_TEST);
+    if (cull) glEnable(GL_CULL_FACE);
+
     return 1;
 }
 
@@ -656,7 +847,10 @@ void PsyX_PortStoreWindowToVRAM(int x, int y, int w, int h)
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, fbo);
     PsyX_PortBlitFromWindow(0, 0, vw, vh);
 
-    store_fbo_to_vram(fbo, vw, vh, x, y, w, h);
+    if (!draw_into_vram(tex, x, y, w, h))
+    {
+        store_fbo_to_vram(fbo, vw, vh, x, y, w, h, 1);
+    }
 
     glBindFramebuffer(GL_READ_FRAMEBUFFER, readFbo);
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, drawFbo);
@@ -666,11 +860,12 @@ void PsyX_PortStoreWindowToVRAM(int x, int y, int w, int h)
 static void feedback_new_frame(void)
 {
     feedbackDone = 0;
+    drawnSinceCopy = 0;
 }
 
 /* srcW x srcH of srcFbo (first row the top of the picture) into VRAM at
  * (x, y, w, h), scaled to it */
-static void store_fbo_to_vram(GLuint srcFbo, int srcW, int srcH, int x, int y, int w, int h)
+static void store_fbo_to_vram(GLuint srcFbo, int srcW, int srcH, int x, int y, int w, int h, int uploadNow)
 {
     static GLuint fbo;
     static GLuint tex;
@@ -720,7 +915,34 @@ static void store_fbo_to_vram(GLuint srcFbo, int srcW, int srcH, int x, int y, i
         glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
         glPixelStorei(GL_PACK_ALIGNMENT, packAlign);
 
-        GR_CopyRGBAFramebufferToVRAM(pixels, x, y, w, h, 1, 0);
+        if (uploadNow)
+        {
+            /* into VRAM, and only that rectangle into the VRAM texture the
+             * next polygons read (GR_UpdateVRAM would upload all of VRAM:
+             * up to some 30 times a frame for the force orb's rings) */
+            GLint rowLength = 0;
+            GLint unpackAlign = 4;
+
+            GR_CopyRGBAFramebufferToVRAM(pixels, x, y, w, h, 0, 0);
+
+            glGetIntegerv(GL_UNPACK_ROW_LENGTH, &rowLength);
+            glGetIntegerv(GL_UNPACK_ALIGNMENT, &unpackAlign);
+            glPixelStorei(GL_UNPACK_ROW_LENGTH, VRAM_WIDTH);
+            glPixelStorei(GL_UNPACK_ALIGNMENT, 2);
+            GLint oldTexture = 0;
+
+            glGetIntegerv(GL_TEXTURE_BINDING_2D, &oldTexture);
+            glBindTexture(GL_TEXTURE_2D, g_vramTexture);
+            glTexSubImage2D(GL_TEXTURE_2D, 0, x, y, w, h, VRAM_FORMAT, GL_UNSIGNED_BYTE, &vram[(y * VRAM_WIDTH) + x]);
+            glPixelStorei(GL_UNPACK_ROW_LENGTH, rowLength);
+            glPixelStorei(GL_UNPACK_ALIGNMENT, unpackAlign);
+            glBindTexture(GL_TEXTURE_2D, oldTexture);
+        }
+        else
+        {
+            GR_CopyRGBAFramebufferToVRAM(pixels, x, y, w, h, 1, 0);
+        }
+
         free(pixels);
     }
 
