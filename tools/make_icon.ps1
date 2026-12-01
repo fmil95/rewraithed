@@ -4,7 +4,7 @@
 #   powershell -File tools/make_icon.ps1
 #   powershell -File tools/make_icon.ps1 -Source art/Rewraithed_Launcher.png -Output art/rewraithed-launcher.ico
 param(
-    [string]$Source = "$PSScriptRoot/../art/Rewraithed_Execuable.png",
+    [string]$Source = "$PSScriptRoot/../art/Rewraithed_Executable.png",
     [string]$Output = "$PSScriptRoot/../art/rewraithed.ico"
 )
 

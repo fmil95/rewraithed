@@ -25,9 +25,10 @@
 #endif
 
 /* art asset keys in the Discord application */
-/* the large image: the icon in the repository (art/shiftglyph.png), by URL,
- * which Discord shows without an uploaded art asset */
-#define DISCORD_IMAGE_LOGO      "https://raw.githubusercontent.com/fmil95/rewraithed/main/art/shiftglyph.png"
+/* the large image: the game's icon art in the repository
+ * (art/rewraithed_discord.png, a 512-pixel copy of art/Rewraithed_Executable.png
+ * by MsULTIMATEMAX), by URL, which Discord shows without an uploaded art asset */
+#define DISCORD_IMAGE_LOGO      "https://raw.githubusercontent.com/fmil95/rewraithed/main/art/rewraithed_discord.png"
 #define DISCORD_IMAGE_MATERIAL  "material"
 #define DISCORD_IMAGE_SPECTRAL  "spectral"
 

@@ -1,4 +1,4 @@
 /* The icon of rewraithed.exe (art/rewraithed.ico, made by tools/make_icon.ps1
- * from art/Rewraithed_Execuable.png, art by MsULTIMATEMAX). SDL takes the
+ * from art/Rewraithed_Executable.png, art by MsULTIMATEMAX). SDL takes the
  * first icon for the window. */
 1 ICON "../../art/rewraithed.ico"
