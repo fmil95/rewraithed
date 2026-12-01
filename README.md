@@ -46,4 +46,4 @@ You can set the config parameter above to Debug instead of Release to compile an
 
 # Credits
 
-- **MsULTIMATEMAX**: the game's and the launcher's icons.
+- **MsULTIMATEMAX**: the project's logo, and the game's and the launcher's icons.
