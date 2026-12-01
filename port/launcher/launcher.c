@@ -386,6 +386,11 @@ static void build_ui(HWND hwnd)
     combo_row(hwnd, L"Dithering", 336, y, 144, 484, 144, ID_DITHER,
         L"The PlayStation's dot pattern that hides color banding. Off gives smoother colors, On looks like the original.");
     y += 36;
+    combo_row(hwnd, L"Blend Distances", 336, y, 144, 484, 144, ID_BLEND,
+        L"How the far edge of the fog meets the background. PSX Blend draws the colours next to the fog's as the "
+        L"fog, as the PlayStation's screen shows them, so a doorway in the distance doesn't show as a faint flat shape. "
+        L"Original leaves them as the game draws them. In game, F10 switches between them.");
+    y += 36;
 #ifdef NDEBUG
     /* the debug menu crashes the Release build: Debug builds only */
     yes_no_row(hwnd, L"Enable Debug Menu", 336, y, 144, 484, ID_DEBUG_YES,
@@ -429,11 +434,6 @@ static void build_ui(HWND hwnd)
         L"Uses assets from the April 14, 1999 prototype that the July build lacks: the Spirit Glyph's own icon "
         L"(with -uncut). Needs your own image of that prototype's disc in the proto folder next to the game, "
         L"or in a folder inside it (as Extract Earlier Areas leaves it).");
-    y += 36;
-    combo_row(hwnd, L"Blend Distances", 336, y, 144, 484, 144, ID_BLEND,
-        L"How the far edge of the fog meets the background. PSX Blend draws the colours next to the fog's as the "
-        L"fog, as the PlayStation's screen shows them, so a doorway in the distance doesn't show as a faint flat shape. "
-        L"Original leaves them as the game draws them. In game, F10 switches between them.");
 
     /* last row of the box, just above QoLs and the buttons */
     y = 408;

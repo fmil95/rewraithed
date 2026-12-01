@@ -22,7 +22,7 @@ add_executable(rewraithed-launcher WIN32
     "${PORT_DIR}/shared/mod_list.c"
     "${PORT_DIR}/shared/mod_folders.c"
     "${PORT_DIR}/shared/sr2_disc.c"
-    "${PORT_DIR}/res/rewraithed.rc"
+    "${PORT_DIR}/res/launcher.rc"
 )
 
 target_include_directories(rewraithed-launcher PRIVATE "${PORT_DIR}/shared" "${PORT_DIR}/launcher")

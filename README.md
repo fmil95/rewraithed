@@ -43,3 +43,7 @@ cmake --build build --config Release
 ```
 
 You can set the config parameter above to Debug instead of Release to compile an unoptimized binary. The executables are written to the `build/<config>` path. SDL2 and OpenAL Soft are downloaded automatically during configuration.
+
+# Credits
+
+- **MsULTIMATEMAX**: the game's and the launcher's icons.

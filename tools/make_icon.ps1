@@ -1,9 +1,10 @@
-# Builds art/rewraithed.ico (the icon of rewraithed.exe and
-# rewraithed-launcher.exe, port/res/rewraithed.rc) from a square PNG:
-# 256, 64, 48, 32, 24 and 16-pixel images, each stored as PNG.
-#   powershell -File tools/make_icon.ps1 [-Source art/shiftglyph.png]
+# Builds an icon from a square PNG: 256, 64, 48, 32, 24 and 16-pixel
+# images, each stored as PNG. The game's (port/res/rewraithed.rc) and the
+# launcher's (port/res/launcher.rc), art by MsULTIMATEMAX:
+#   powershell -File tools/make_icon.ps1
+#   powershell -File tools/make_icon.ps1 -Source art/Rewraithed_Launcher.png -Output art/rewraithed-launcher.ico
 param(
-    [string]$Source = "$PSScriptRoot/../art/shiftglyph.png",
+    [string]$Source = "$PSScriptRoot/../art/Rewraithed_Execuable.png",
     [string]$Output = "$PSScriptRoot/../art/rewraithed.ico"
 )
 
