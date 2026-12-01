@@ -10,6 +10,7 @@
  *  F7   PGXP: on, off
  *  F8   Pillarboxing: on, off
  *  F9   Dithering: on, off
+ *  F10  Blend Distances: Original, PSX Blend (fog_blend.c)
  *
  *  Alt+Enter  Display: Fullscreen, Windowed, Borderless
  *
@@ -18,8 +19,8 @@
  * textures. The launcher's Use DC Models still applies from the start.
  *
  * Each press moves to the next choice, for this session only: the launcher's
- * settings are not changed. PsyCross keeps F3 (texture filtering), F10 (VRAM
- * dump, Debug builds) and F12 (screenshot). What a key changed is shown in
+ * settings are not changed. PsyCross keeps F3 (texture filtering) and F12
+ * (screenshot). What a key changed is shown in
  * the upper left corner for a moment (osd.c).
  */
 #include <stdio.h>
@@ -39,6 +40,9 @@ void PsyX_PortSetWindowed(int width, int height);   /* port/psycross/psyx_port.c
 void PsyX_PortSetBorderless(void);
 void PsyX_PortSetFullscreenMode(int width, int height, int refresh);
 void port_osd_note(const char *fmt, ...);   /* osd.c */
+
+/* in BLEND_* order, as the launcher names them */
+static const char *const blend_names[BLEND_COUNT] = { "Original", "PSX Blend" };
 
 static const char *on_off(int on)
 {
@@ -84,6 +88,11 @@ void PsyX_PortVideoHotkey(int scancode)
         g_cfg_dithering = port_settings.dithering;
         PsyX_PortRebuildShaders();
         port_osd_note("Dithering: %s", on_off(port_settings.dithering));
+        break;
+
+    case SDL_SCANCODE_F10:
+        port_settings.blendDistances = (port_settings.blendDistances + 1) % BLEND_COUNT;
+        port_osd_note("Blend Distances: %s", blend_names[port_settings.blendDistances]);
         break;
     }
 }

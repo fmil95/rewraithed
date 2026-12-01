@@ -114,10 +114,11 @@ game_fixup(Game/RAZIEL/PUPPET.c
 # and the shaders draw any colour in the same 5-bit step of it, all three
 # channels, as that colour, as the PSX does. Only when the game rounded it
 # (otherwise it keeps changing, at dawn and dusk and while shifting
-# realms), and not for black.
+# realms), and not for black. This is the launcher's Blend Distances "PSX
+# Blend" (port/src/fog_blend.c); "Original" leaves the colours as drawn.
 game_fixup(Game/GAMELOOP.c
     FIND    "            depthQBackColor = (depthQBackColor & 0xFFF8F8F8) | 0x40404;\n"
-    REPLACE "            depthQBackColor = (depthQBackColor & 0xFFF8F8F8) | 0x40404;\n\n            {\n                extern void port_fog_snap(long color);\n\n                port_fog_snap(depthQBackColor);\n            }\n")
+    REPLACE "            depthQBackColor = (depthQBackColor & 0xFFF8F8F8) | 0x40404;\n\n            {\n                extern void port_fog_snap(long color);\n                extern int port_fog_blend_psx(void);\n\n                if (port_fog_blend_psx())\n                {\n                    port_fog_snap(depthQBackColor);\n                }\n            }\n")
 
 psycross_fixup(render/PsyX_render.cpp
     FIND    "\t\t\"\tconst mat4 c_dither = mat4(\\n\"\\\n"
@@ -134,6 +135,16 @@ psycross_fixup(render/PsyX_render.cpp
 psycross_fixup(render/PsyX_render.cpp
     FIND    "\tif (g_dbg_texturelessMode) {\n\t\ttexture = g_whiteTexture;\n\t}\n"
     REPLACE "\tPsyX_PortApplyFogSnap();\n\n\tif (g_dbg_texturelessMode) {\n\t\ttexture = g_whiteTexture;\n\t}\n")
+
+# Every shader's colour lookup table (s_rgLut) is set to texture unit 0 when
+# it is made, and to unit 1, where the table is, only when GR_SetTexture binds
+# a new texture with that shader in use. The 4-bit one is usually in use then;
+# the 8-bit one is switched to with the VRAM texture already bound, so it kept
+# unit 0 and looked its colours up in VRAM: 8-bit textures came out as
+# garbage (the Lost Levels' cobbles, orange and black). Unit 1 from the start.
+psycross_fixup(render/PsyX_render.cpp
+    FIND    "\tglUniform1iv(glGetUniformLocation(program, \"s_rgLut\"), 1, &sampler);\n"
+    REPLACE "\t{\n\t\tGLint lutUnit = 1;\n\t\tglUniform1iv(glGetUniformLocation(program, \"s_rgLut\"), 1, &lutUnit);\n\t}\n")
 
 # Dangling pointer: Raziel's save data (abilities, plane, health, mana) is
 # filled in a local of RazielQuery and handed back by address, read by the
@@ -871,10 +882,11 @@ game_fixup(Game/SIGNAL.c
 
 # PsyCross's F4 (keyboard to the next controller port: the game then no
 # longer answers), F5 and F6 (its own PGXP, not built here) give way to the
-# port's video keys, with F7, F8, F9 and F11 (video_hotkeys.c).
+# port's video keys, with F7, F8, F9, F10 and F11 (video_hotkeys.c). F10
+# saved VRAM.TGA in Debug builds; it switches Blend Distances now.
 psycross_fixup(PsyX_main.cpp
     FIND    "\t\tcase SDL_SCANCODE_F4:\n\n\t\t\tg_activeKeyboardControllers++;\n\t\t\tg_activeKeyboardControllers = g_activeKeyboardControllers % 4;\n\n\t\t\tif (g_activeKeyboardControllers == 0)\n\t\t\t\tg_activeKeyboardControllers++;\n\n\t\t\teprintwarn(\"Active keyboard controller: %d\\n\", g_activeKeyboardControllers);\n\t\t\tbreak;\n\t\tcase SDL_SCANCODE_F5:\n\t\t\tg_cfg_pgxpTextureCorrection ^= 1;\n\t\t\tbreak;\n\t\tcase SDL_SCANCODE_F6:\n\t\t\tg_cfg_pgxpZBuffer ^= 1;\n\t\t\tbreak;\n"
-    REPLACE "\t\tcase SDL_SCANCODE_F4:\n\t\tcase SDL_SCANCODE_F5:\n\t\tcase SDL_SCANCODE_F6:\n\t\tcase SDL_SCANCODE_F7:\n\t\tcase SDL_SCANCODE_F8:\n\t\tcase SDL_SCANCODE_F9:\n\t\tcase SDL_SCANCODE_F11:\n\t\t\tPsyX_PortVideoHotkey(nKey);\n\t\t\tbreak;\n")
+    REPLACE "\t\tcase SDL_SCANCODE_F4:\n\t\tcase SDL_SCANCODE_F5:\n\t\tcase SDL_SCANCODE_F6:\n\t\tcase SDL_SCANCODE_F7:\n\t\tcase SDL_SCANCODE_F8:\n\t\tcase SDL_SCANCODE_F9:\n\t\tcase SDL_SCANCODE_F10:\n\t\tcase SDL_SCANCODE_F11:\n\t\t\tPsyX_PortVideoHotkey(nKey);\n\t\t\tbreak;\n")
 
 psycross_fixup(PsyX_main.cpp
     FIND    "void PsyX_Sys_DoDebugKeys(int nKey, char down)\n{"
@@ -1029,8 +1041,8 @@ psycross_fixup(pad/PsyX_pad.cpp
     REPLACE "\tif (g_sdlKeyboardState[mapping.kc_start] && !(SDL_GetModState() & KMOD_ALT))//START\n")
 
 # The note in the upper left corner (osd.c) for PsyCross's own keys that do
-# something: F3 always, F12 when screenshots are built in, F1, F2 and F10 in
-# Debug builds.
+# something: F3 always, F12 when screenshots are built in, F1 and F2 in
+# Debug builds. Its F10 (VRAM.TGA, Debug builds) is gone: F10 is the port's.
 psycross_fixup(PsyX_main.cpp
     FIND    "\t\t\teprintwarn(\"wireframe mode: %d\\n\", g_dbg_wireframeMode);\n"
     REPLACE "\t\t\tport_osd_note(\"Wireframe: %s\", g_dbg_wireframeMode ? \"on\" : \"off\");\n")
@@ -1038,8 +1050,8 @@ psycross_fixup(PsyX_main.cpp
     FIND    "\t\t\teprintwarn(\"textureless mode: %d\\n\", g_dbg_texturelessMode);\n"
     REPLACE "\t\t\tport_osd_note(\"Textureless: %s\", g_dbg_texturelessMode ? \"on\" : \"off\");\n")
 psycross_fixup(PsyX_main.cpp
-    FIND    "\t\t\teprintwarn(\"saving VRAM.TGA\\n\");\n"
-    REPLACE "\t\t\tport_osd_note(\"VRAM saved: VRAM.TGA\");\n")
+    FIND    "\t\tcase SDL_SCANCODE_F10:\n\t\t\teprintwarn(\"saving VRAM.TGA\\n\");\n\t\t\tGR_SaveVRAM(\"VRAM.TGA\", 0, 0, VRAM_WIDTH, VRAM_HEIGHT, 1);\n\t\t\tbreak;\n"
+    REPLACE "")
 psycross_fixup(PsyX_main.cpp
     FIND    "\t\t\teprintwarn(\"Saving screenshot...\\n\");\n"
     REPLACE "\t\t\tport_osd_note(\"Screenshot saved\");\n")

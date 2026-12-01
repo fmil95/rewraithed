@@ -92,6 +92,7 @@ void port_settings_defaults(PortSettings *s)
 
     s->skipIntros = SKIP_NONE;
     s->dithering = 0;
+    s->blendDistances = BLEND_PSX;
     s->preloadChunks = 0;
     s->debugMenu = 1;
     s->logging = 1;
@@ -349,6 +350,10 @@ int port_settings_load(PortSettings *s, const char *path)
             s->skipIntros = (_stricmp(value, "Menu") == 0) ? SKIP_TO_MENU : ((_stricmp(value, "Game") == 0) ? SKIP_TO_GAME : SKIP_NONE);
         }
         else if (_stricmp(key, "Dithering") == 0)       s->dithering = yes(value);
+        else if (_stricmp(key, "BlendDistances") == 0)
+        {
+            s->blendDistances = (_stricmp(value, "Original") == 0) ? BLEND_ORIGINAL : BLEND_PSX;
+        }
         else if (_stricmp(key, "PreloadChunks") == 0)   s->preloadChunks = yes(value);
         else if (_stricmp(key, "DebugMenu") == 0)       s->debugMenu = yes(value);
         else if (_stricmp(key, "Logging") == 0)         s->logging = yes(value);
@@ -421,6 +426,7 @@ int port_settings_save(const PortSettings *s, const char *path)
     fprintf(f, "EarlierAreas=%s\n", s->earlierAreas);
     fprintf(f, "SkipIntros=%s\n", skip_names[s->skipIntros]);
     fprintf(f, "Dithering=%s\n", s->dithering ? "On" : "Off");
+    fprintf(f, "BlendDistances=%s\n", (s->blendDistances == BLEND_ORIGINAL) ? "Original" : "PSX");
     fprintf(f, "PreloadChunks=%s\n", s->preloadChunks ? "Yes" : "No");
     fprintf(f, "DebugMenu=%s\n", s->debugMenu ? "Yes" : "No");
     fprintf(f, "Logging=%s\n", s->logging ? "Yes" : "No");
