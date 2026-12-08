@@ -106,8 +106,10 @@ int port_debug_key_pressed(void)
 
     wasDown = down;
 
-#ifdef NDEBUG
-    /* the debug menu crashes the Release build: Debug builds only */
+#if defined(NDEBUG) || PORT_RETAIL
+    /* the debug menu crashes the Release build: Debug builds only. The
+     * release has no debug menu: its menu is a single empty line, which
+     * would only pause the game. */
     (void)pressed;
     return 0;
 #else

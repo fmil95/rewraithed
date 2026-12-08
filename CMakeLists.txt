@@ -34,6 +34,17 @@ if(MSVC)
 endif()
 
 include(cmake/Dependencies.cmake)
-include(cmake/Game.cmake)       # also prepares the patched PsyCross files
+include(cmake/Hasm.cmake)
+
+# The game, once per version: rewraithed.exe plays the July 14 prototype,
+# rewraithed-retail.exe the US release. Game.cmake also prepares the patched
+# PsyCross files.
+set(GAME_VERSION JLY14)
+set(GAME_TARGET rewraithed)
+include(cmake/Game.cmake)
+set(GAME_VERSION RETAIL)
+set(GAME_TARGET rewraithed-retail)
+include(cmake/Game.cmake)
+
 include(cmake/PsyCross.cmake)
 include(cmake/Launcher.cmake)

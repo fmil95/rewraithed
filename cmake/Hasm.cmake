@@ -1,6 +1,8 @@
 # Hand-written MIPS from soul-re (HASM_1.s, HASM_2.s), recompiled to C at
 # build time by tools/hasm2c.py. Regenerated whenever soul-re's assembly or
-# the tool changes, so it follows the decomp automatically.
+# the tool changes, so it follows the decomp automatically. The prototype and
+# the release share this assembly, so it is one library (rewraithed_hasm)
+# linked into both game executables.
 #
 # Routines with a hand-written C version in port/src/hasm are not listed here.
 
@@ -79,33 +81,6 @@ add_custom_command(
 # Standalone C: no game prefix.
 set_source_files_properties("${HASM_OUTPUT}" PROPERTIES COMPILE_DEFINITIONS PORT_NATIVE GENERATED TRUE)
 
-# --- original compiled functions (port/asm_functions.txt, see cmake/Game.cmake)
-set(GAME_ASM_OUTPUTS "")
-foreach(_spec IN LISTS GAME_ASM_FUNCTIONS)
-    string(REPLACE "|" ";" _spec "${_spec}")
-    list(GET _spec 0 _func)
-    list(GET _spec 1 _asm)
-    # remaining items: the asm_functions.txt line (file, entry, callees...)
-    list(SUBLIST _spec 3 -1 _rest)
-    list(GET _rest 0 _entry)
-    list(SUBLIST _rest 1 -1 _callees)
-    set(_out "${CMAKE_CURRENT_BINARY_DIR}/generated/asmfn_${_func}.c")
-    set(_args --gte "${SOULRE_DIR}/include/gte_macros.s" --out "${_out}" --entry "${_entry}")
-    foreach(_c IN LISTS _callees)
-        list(APPEND _args --extern "${_c}")
-    endforeach()
-    add_custom_command(
-        OUTPUT "${_out}"
-        COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/generated"
-        COMMAND Python3::Interpreter -I "${CMAKE_CURRENT_SOURCE_DIR}/tools/hasm2c.py" ${_args} "${_asm}"
-        DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/tools/hasm2c.py" "${_asm}" "${SOULRE_DIR}/include/gte_macros.s"
-        COMMENT "Recompiling the original ${_func}"
-        VERBATIM
-    )
-    set_source_files_properties("${_out}" PROPERTIES COMPILE_DEFINITIONS PORT_NATIVE GENERATED TRUE)
-    list(APPEND GAME_ASM_OUTPUTS "${_out}")
-endforeach()
-
 # --- the PsyQ libgte routines linked into the executable ----------------------
 # soul-re's splat output (asm/lib/libgte, not part of its git tree) holds the
 # original library code. When present, the pure GTE routines are recompiled
@@ -167,3 +142,5 @@ else()
     set(PORT_GAME_LIBGTE 0)
     message(WARNING "rewraithed: ${LIBGTE_ASM_DIR} not found (run splat in soul-re); using PsyCross's libgte, which differs from PsyQ in places")
 endif()
+
+add_library(rewraithed_hasm STATIC "${HASM_OUTPUT}" ${LIBGTE_OUTPUT})

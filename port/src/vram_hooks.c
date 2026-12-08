@@ -27,7 +27,11 @@
 int port_has_flag(const char *name);
 
 long VRAM_GetObjectVramSpace_psx(VramSize *vramSize, ObjectTracker *objectTracker);
+#if PORT_RETAIL
+BlockVramEntry *VRAM_RearrangeVramsLayer_psx(int whichLayer, short *AddX, short *AddY, short AddW, short AddH, short AddType, short AddStartY);
+#else
 void VRAM_RearrangeVramsLayer_psx(long whichLayer);
+#endif
 void VRAM_ClearVramBlock_psx(BlockVramEntry *block);
 
 extern BlockVramEntry *usedVramBlocks;
@@ -138,6 +142,25 @@ long VRAM_GetObjectVramSpace(VramSize *vramSize, ObjectTracker *objectTracker)
     return result;
 }
 
+#if PORT_RETAIL
+/* the release also places the new block while it compacts */
+BlockVramEntry *VRAM_RearrangeVramsLayer(int whichLayer, short *AddX, short *AddY, short AddW, short AddH, short AddType, short AddStartY)
+{
+    BlockVramEntry *result;
+
+    in_rearrange++;
+    result = VRAM_RearrangeVramsLayer_psx(whichLayer, AddX, AddY, AddW, AddH, AddType, AddStartY);
+    in_rearrange--;
+
+    if (vram_log_enabled() && (whichLayer != 0))
+    {
+        fprintf(vram_log, "[vram] %s rearrange (object area compacted)\n", current_unit());
+        list_object_area();
+    }
+
+    return result;
+}
+#else
 void VRAM_RearrangeVramsLayer(long whichLayer)
 {
     in_rearrange++;
@@ -150,6 +173,7 @@ void VRAM_RearrangeVramsLayer(long whichLayer)
         list_object_area();
     }
 }
+#endif
 
 void VRAM_ClearVramBlock(BlockVramEntry *block)
 {

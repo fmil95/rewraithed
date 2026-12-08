@@ -151,16 +151,21 @@ psycross_fixup(render/PsyX_render.cpp
 # saver after the function returns. On PSX that stack area is still intact
 # when it is copied; on PC an optimised build reuses it, and saves get
 # garbage (the Reaver, a mana max of 44476, no shifting back).
-game_fixup(Game/RAZIEL/RAZIEL.c
+game_fixup(Game/RAZIEL/RAZIEL-JLY14.c
     FIND    "    unsigned long ability;\n    PlayerSaveData data;\n"
     REPLACE "    unsigned long ability;\n    static PlayerSaveData data;\n")
 
 # NULL read: a monster first sensing an ally instance that has no extra
 # data (seen on the water path between city19 and city9); on PSX the flag
 # test reads zero there.
-game_fixup(Game/MONSTER/MONSENSE.c
+game_fixup(Game/MONSTER/MONSENSE-JLY14.c
     FIND    "            if (((Object *)sensed->extraData)->oflags & 0x100000)"
     REPLACE "            if ((sensed->extraData != NULL) && (((Object *)sensed->extraData)->oflags & 0x100000))")
+if(GAME_VERSION STREQUAL "RETAIL")
+    game_fixup(Game/MONSTER/MONSENSE.c
+        FIND    "            if ((whatAmI & 0xA) && (((Object *)sensed->extraData)->oflags & 0x100000))"
+        REPLACE "            if ((whatAmI & 0xA) && (sensed->extraData != NULL) && (((Object *)sensed->extraData)->oflags & 0x100000))")
+endif()
 
 # NULL read: with the autoface camera (R1) on, a portal whose unit is not
 # loaded has no toStreamUnit (seen among Dumahim); on PSX the unit ID read
@@ -238,7 +243,7 @@ game_fixup(Game/MONSTER/MONSTER.c
 # port's input, which walks Raziel left correctly), so the port went the
 # other way. Where the original's input differs has not been found; the
 # calls are swapped to match the console.
-game_fixup(Game/RAZIEL/PUPPET.c
+game_fixup(Game/RAZIEL/PUPPET-JLY14.c
     FIND    "                if ((*PadData & 0x4))\n                {\n                    WARPGATE_IncrementIndex();\n                }\n\n                if ((*PadData & 0x8))\n                {\n                    WARPGATE_DecrementIndex();\n                }"
     REPLACE "                if ((*PadData & 0x4))\n                {\n                    WARPGATE_DecrementIndex();\n                }\n\n                if ((*PadData & 0x8))\n                {\n                    WARPGATE_IncrementIndex();\n                }")
 
@@ -254,7 +259,7 @@ game_fixup(Game/STREAM.c
 # no object, so the next time the monster was introduced (looked up by
 # name) its NULL object was used (INSTANCE_IntroduceInstance, roninbss).
 # The tracker is freed with the object, so the monster is loaded again.
-game_fixup(Game/STREAM.c
+game_fixup(Game/STREAM-JLY14.c
     FIND    "    MEMPACK_Free((char *)object);\n\n    dumpee->object = NULL;\n}\n"
     REPLACE "    MEMPACK_Free((char *)object);\n\n    dumpee->object = NULL;\n\n    dumpee->objectStatus = OBJECTTRACKER_UNUSED;\n}\n")
 
@@ -670,8 +675,8 @@ game_fixup(Game/RAZIEL/RAZIEL.c
     REPLACE "            {\n                extern void port_uncut_cutscene(int on);\n\n                port_uncut_cutscene(1);\n            }\n\n            Raziel.returnState = StateHandlerPuppetShow;\n")
 
 game_fixup(Game/RAZIEL/RAZIEL.c
-    FIND    "            Instance *heldWeapon;\n\n            Raziel.Senses.Flags &= ~0x10;\n\n            ControlFlag &= ~0x20000;\n"
-    REPLACE "            Instance *heldWeapon;\n\n            {\n                extern void port_uncut_cutscene(int on);\n\n                port_uncut_cutscene(0);\n            }\n\n            Raziel.Senses.Flags &= ~0x10;\n\n            ControlFlag &= ~0x20000;\n")
+    FIND    "            Raziel.Senses.Flags &= ~0x10;\n\n            ControlFlag &= ~0x20000;\n"
+    REPLACE "            {\n                extern void port_uncut_cutscene(int on);\n\n                port_uncut_cutscene(0);\n            }\n\n            Raziel.Senses.Flags &= ~0x10;\n\n            ControlFlag &= ~0x20000;\n")
 
 # -uncut: the Spirit Glyph (port/src/uncut_spirit.c), glyph 8 of an eight
 # glyph menu: the menu's size and turn, the glyph's bit, cost and message.
@@ -684,8 +689,8 @@ game_fixup(Game/GLYPH.c
     REPLACE "    if (glyph == 8)\n    {\n        return port_uncut_spirit_ability();\n    }\n\n    abilities = INSTANCE_Query(gameTrackerX.playerInstance, queryRazielAbilities) | debugRazielFlags3;\n\n    return (1 << (glyph + 17)) & abilities;\n")
 
 game_fixup(Game/GLYPH.c
-    FIND    "    return (unsigned char)glyphtunedata->glyph_costs[glyphNum - 1];\n"
-    REPLACE "    if (glyphNum == 8)\n    {\n        return port_uncut_spirit_cost();\n    }\n\n    return (unsigned char)glyphtunedata->glyph_costs[glyphNum - 1];\n")
+    FIND    "    return glyphtunedata->glyph_costs[glyphNum - 1];\n"
+    REPLACE "    if (glyphNum == 8)\n    {\n        return port_uncut_spirit_cost();\n    }\n\n    return glyphtunedata->glyph_costs[glyphNum - 1];\n")
 
 game_fixup(Game/GLYPH.c
     FIND    "    for (n = 0; n < 7; rot -= 585, n++)\n"
@@ -749,9 +754,15 @@ game_fixup(Game/RAZIEL/RAZIEL.c
     FIND    "        case 0x80002:\n            if (CurrentSection == 0)\n            {\n                razPrepGlyph();\n\n                razSwitchStringAnimation(In->CharacterInstance, 2);\n"
     REPLACE "        case 0x80008:\n            if (CurrentSection == 0)\n            {\n                razPrepGlyph();\n\n                razSwitchStringAnimation(In->CharacterInstance, 4);\n            }\n\n            In->SectionList[CurrentSection].Data1 = 0;\n            break;\n        case 0x80002:\n            if (CurrentSection == 0)\n            {\n                razPrepGlyph();\n\n                razSwitchStringAnimation(In->CharacterInstance, 2);\n")
 
-game_fixup(Game/RAZIEL/RAZIEL.c
+game_fixup(Game/RAZIEL/RAZIEL-JLY14.c
     FIND    "        ability = Raziel.Abilities & 0x1FC0000;\n"
     REPLACE "        {\n            extern long port_uncut_spirit_ability(void);\n\n            ability = (Raziel.Abilities & 0x1FC0000) | port_uncut_spirit_ability();\n        }\n")
+if(GAME_VERSION STREQUAL "RETAIL")
+    # the release also ORs in the debug ability flags
+    game_fixup(Game/RAZIEL/RAZIEL.c
+        FIND    "        ability = (Raziel.Abilities | debugRazielFlags3) & 0x1FC0000;\n"
+        REPLACE "        {\n            extern long port_uncut_spirit_ability(void);\n\n            ability = ((Raziel.Abilities | debugRazielFlags3) & 0x1FC0000) | port_uncut_spirit_ability();\n        }\n")
+endif()
 
 # The ring kills the monsters and humans it reaches.
 game_fixup(Game/MONSTER/MONMSG.c
@@ -761,11 +772,11 @@ game_fixup(Game/MONSTER/MONMSG.c
 # -uncut: the debug menu's Cut Content page (port/src/uncut_content.c). A
 # spare line after the main debug menu's end; with -uncut it becomes the
 # menu's last line.
-game_fixup(Game/DEBUG.c
+game_fixup(Game/DEBUG-JLY14.c
     FIND    "    {DEBUG_LINE_TYPE_BIT, 0, 0, \"MUSIC ON\", &gameTrackerX.debugFlags2, 0x1000},\n    {DEBUG_LINE_TYPE_ENDLIST, 0, 0, \"\", &gameTrackerX.debugFlags, 0},\n};\n"
     REPLACE "    {DEBUG_LINE_TYPE_BIT, 0, 0, \"MUSIC ON\", &gameTrackerX.debugFlags2, 0x1000},\n    {DEBUG_LINE_TYPE_ENDLIST, 0, 0, \"\", &gameTrackerX.debugFlags, 0},\n    {DEBUG_LINE_TYPE_ENDLIST, 0, 0, \"Cut Content...\", (long *)port_cutContentMenu, 0},\n};\n")
 
-game_fixup(Game/DEBUG.c
+game_fixup(Game/DEBUG-JLY14.c
     FIND    "DebugMenuLine standardMenu[] = {\n"
     REPLACE "extern DebugMenuLine port_cutContentMenu[];\n\nDebugMenuLine standardMenu[] = {\n")
 

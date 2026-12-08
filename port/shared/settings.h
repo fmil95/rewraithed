@@ -21,6 +21,10 @@ enum { MOVIES_PSX, MOVIES_PC, MOVIES_DC };
  * screen shows it */
 enum { BLEND_ORIGINAL, BLEND_PSX, BLEND_COUNT };
 
+/* which game the launcher starts: the July 14 prototype (rewraithed.exe) or
+ * the US release (rewraithed-retail.exe) */
+enum { GAME_JULY14, GAME_RETAIL };
+
 /* PSX pad buttons, in the order of the keyboard bindings */
 enum
 {
@@ -60,6 +64,7 @@ typedef struct
     char area[16];          /* start area, empty for the disc's */
     char earlierAreas[16];  /* a prototype's date: its maps replace the disc's
                                (port/shared/proto_areas.h); empty for none */
+    int gameVersion;        /* GAME_* (the launcher's choice) */
     int skipIntros;         /* SKIP_* */
     int dithering;
     int blendDistances;     /* BLEND_* */

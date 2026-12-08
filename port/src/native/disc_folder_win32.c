@@ -1,8 +1,11 @@
 /*
- * The designated disc folder: "disc" next to rewraithed.exe.
+ * The designated disc folder: "disc\proto" (the July 14 prototype,
+ * rewraithed.exe) or "disc\retail" (the US release, rewraithed-retail.exe)
+ * next to the exe. The prototype is also still found in "disc" itself, where
+ * earlier versions of the port wanted it.
  *
- * Whatever the prototype's files are called, the first .cue sheet found
- * there is used, else the first raw image (.bin / .img).
+ * Whatever the files are called, the first .cue sheet found there is used,
+ * else the first raw image (.bin / .img).
  */
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -32,13 +35,17 @@ void port_exe_folder(char *out, size_t size)
     snprintf(out, size, "%s", exe);
 }
 
-/* "<exe folder>\disc" */
+/* "<exe folder>\disc\proto" or "<exe folder>\disc\retail" */
 void port_disc_folder(char *out, size_t size)
 {
     char exe[MAX_PATH];
 
     port_exe_folder(exe, sizeof(exe));
-    snprintf(out, size, "%s\\disc", exe);
+#if PORT_RETAIL
+    snprintf(out, size, "%s\\disc\\retail", exe);
+#else
+    snprintf(out, size, "%s\\disc\\proto", exe);
+#endif
 }
 
 static int find_first(const char *folder, const char *pattern, char *out, size_t size)
@@ -71,6 +78,13 @@ static int find_first(const char *folder, const char *pattern, char *out, size_t
     return 0;
 }
 
+static int find_image(const char *folder, char *out, size_t size)
+{
+    return find_first(folder, "*.cue", out, size) ||
+        find_first(folder, "*.bin", out, size) ||
+        find_first(folder, "*.img", out, size);
+}
+
 /* Path of the disc in the designated folder, or 0 if there is none. */
 int port_find_disc(char *out, size_t size)
 {
@@ -78,7 +92,21 @@ int port_find_disc(char *out, size_t size)
 
     port_disc_folder(folder, sizeof(folder));
 
-    return find_first(folder, "*.cue", out, size) ||
-        find_first(folder, "*.bin", out, size) ||
-        find_first(folder, "*.img", out, size);
+    if (find_image(folder, out, size))
+    {
+        return 1;
+    }
+
+#if !PORT_RETAIL
+    {
+        char exe[MAX_PATH];
+
+        port_exe_folder(exe, sizeof(exe));
+        snprintf(folder, sizeof(folder), "%s\\disc", exe);
+
+        return find_image(folder, out, size);
+    }
+#else
+    return 0;
+#endif
 }

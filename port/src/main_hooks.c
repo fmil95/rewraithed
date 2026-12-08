@@ -116,8 +116,9 @@ void ProcessArgs(char *baseAreaName, GameTracker *gameTracker)
     /* The debug menu opens on Square + Circle only if debugFlags 0x40000
      * is clear, which GAMELOOP_SystemInit sets and nothing clears, or if
      * playerCheatFlags 0x2 is set, which nothing in the game sets. Debug
-     * builds only: the menu crashes the Release build. */
-#ifndef NDEBUG
+     * builds only: the menu crashes the Release build. The release's menu
+     * is empty, so it stays closed there. */
+#if !defined(NDEBUG) && !PORT_RETAIL
     if (port_has_flag("-debugmenu") || port_settings.debugMenu)
     {
         gameTracker->playerCheatFlags |= 0x2;

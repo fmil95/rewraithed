@@ -5,16 +5,46 @@
 #   - port/fixups.cmake           (the few textual fixes MSVC needs)
 #   - port/src                    (PC implementations of the replaced pieces)
 #
-# Overrides and fixups are applied to copies under build/fixed/; that
-# directory is searched before soul-re/src, so a patched copy also wins when
-# the file is #included by another one.
+# Included once per game version, with
+#   GAME_VERSION  JLY14 (the July 14 prototype) or RETAIL (the US release)
+#   GAME_TARGET   the executable to make
+# soul-re builds both from one tree: <file>-JLY14.c is the prototype's copy of
+# <file>.c, and VERSION_JLY14 / VERSION_RETAIL select struct layouts in its
+# headers. port/overrides.txt and port/fixups.cmake name the plain <file>.c;
+# for the prototype they apply to <file>-JLY14.c where there is one.
+#
+# Every soul-re source is copied to build/fixed-<version>/ (patched where
+# overrides or fixups apply) and compiled from there. That directory is
+# searched before soul-re/src, so a patched copy also wins when the file is
+# #included by another one, and the two versions never share a source path.
+
+string(TOLOWER "${GAME_VERSION}" GAME_VERSION_LOWER)
+
+if(GAME_VERSION STREQUAL "JLY14")
+    set(GAME_SPLAT_CONFIG "${SOULRE_DIR}/config/splat/SLUS_007.08.yaml")
+elseif(GAME_VERSION STREQUAL "RETAIL")
+    set(GAME_SPLAT_CONFIG "${SOULRE_DIR}/config/splat/SLUS_007.08.retail.yaml")
+else()
+    message(FATAL_ERROR "GAME_VERSION must be JLY14 or RETAIL, not '${GAME_VERSION}'")
+endif()
+
+# The soul-re file this version compiles for <file> (as named in port/*).
+function(game_version_file out file)
+    set(_r "${file}")
+    if(GAME_VERSION STREQUAL "JLY14" AND NOT file MATCHES "-JLY14\\.c$")
+        string(REGEX REPLACE "\\.c$" "-JLY14.c" _j "${file}")
+        if(EXISTS "${SOULRE_DIR}/src/${_j}")
+            set(_r "${_j}")
+        endif()
+    endif()
+    set(${out} "${_r}" PARENT_SCOPE)
+endfunction()
 
 # --- main executable sources, taken from soul-re's splat config ------------
-# Every Game/<name> segment of SLUS_007.08.yaml (code or data) that has a
-# src/Game/<name>.c is linked into the PSX executable, so the PC build takes
-# exactly those. Files #included by others (RAZIEL/*, G2/ANM*) and the loose
-# HASM.c are not segments and are skipped automatically.
-set(GAME_SPLAT_CONFIG "${SOULRE_DIR}/config/splat/SLUS_007.08.yaml")
+# Every Game/<name> segment of the version's splat config (code or data) that
+# has a src/Game/<name>.c is linked into the PSX executable, so the PC build
+# takes exactly those. Files #included by others (RAZIEL/*, G2/ANM*) and the
+# loose HASM.c are not segments and are skipped automatically.
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${GAME_SPLAT_CONFIG}")
 file(STRINGS "${GAME_SPLAT_CONFIG}" _segment_lines REGEX "- \\[0x[0-9A-Fa-f]+, *[._a-z]+, *Game/")
 set(GAME_FILES "")
@@ -27,15 +57,17 @@ endforeach()
 list(REMOVE_DUPLICATES GAME_FILES)
 
 # --- patched copies ---------------------------------------------------------
-set(GAME_FIXED_DIR "${CMAKE_CURRENT_BINARY_DIR}/fixed")
+set(GAME_FIXED_DIR "${CMAKE_CURRENT_BINARY_DIR}/fixed-${GAME_VERSION_LOWER}")
 set(_patched_files "")
-file(REMOVE_RECURSE "${GAME_FIXED_DIR}")
+file(GLOB_RECURSE _stale_pending "${GAME_FIXED_DIR}/*.pending")
+if(_stale_pending)
+    file(REMOVE ${_stale_pending})
+endif()
 
 # Loads the current text of a soul-re file (patched so far, or original).
 macro(_game_patch_load file)
     set(_src "${SOULRE_DIR}/src/${file}")
     set(_dst "${GAME_FIXED_DIR}/${file}")
-    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_src}")
     if(EXISTS "${_dst}.pending")
         file(READ "${_dst}.pending" _text)
     else()
@@ -49,13 +81,18 @@ macro(_game_patch_store file)
 endmacro()
 
 # port/fixups.cmake: game_fixup(<file> FIND <text> REPLACE <text>)
+# A file named with -JLY14 applies to the prototype only.
 function(game_fixup file)
+    if(GAME_VERSION STREQUAL "RETAIL" AND file MATCHES "-JLY14\\.c$")
+        return()
+    endif()
+    game_version_file(file "${file}")
     # PARSE_ARGV keeps ';' inside FIND/REPLACE text intact.
     cmake_parse_arguments(PARSE_ARGV 1 FX "" "FIND;REPLACE" "")
     _game_patch_load("${file}")
     string(FIND "${_text}" "${FX_FIND}" _pos)
     if(_pos EQUAL -1)
-        message(WARNING "fixup no longer applies to ${file} (fixed upstream?): ${FX_FIND}")
+        message(WARNING "fixup no longer applies to ${file} (${GAME_VERSION}): ${FX_FIND}")
         return()
     endif()
     string(REPLACE "${FX_FIND}" "${FX_REPLACE}" _text "${_text}")
@@ -73,7 +110,7 @@ function(game_rename_definition file func)
     string(REGEX MATCHALL "${_re}" _hits "${_text}")
     list(LENGTH _hits _n)
     if(NOT _n EQUAL 1)
-        message(WARNING "overrides.txt: expected one definition of ${func} in ${file}, found ${_n}")
+        message(WARNING "overrides.txt: expected one definition of ${func} in ${file} (${GAME_VERSION}), found ${_n}")
         return()
     endif()
     string(REGEX REPLACE "${_re}" "\n\\1${func}\\2;\n\\1${func}_psx\\2\\3" _text "${_text}")
@@ -82,12 +119,21 @@ endfunction()
 
 # port/fixups.cmake: psycross_fixup(<file under PsyCross/src> FIND .. REPLACE ..)
 # Same idea for PsyCross: patched copies in build/fixed-psycross, used by
-# cmake/PsyCross.cmake in place of the submodule's files.
+# cmake/PsyCross.cmake in place of the submodule's files. PsyCross is shared
+# by both versions, so these apply on the first pass only.
 set(PSYCROSS_FIXED_DIR "${CMAKE_CURRENT_BINARY_DIR}/fixed-psycross")
-set(_psycross_patched "")
-file(REMOVE_RECURSE "${PSYCROSS_FIXED_DIR}")
+if(NOT DEFINED _psycross_patched)
+    set(_psycross_first_pass TRUE)
+    set(_psycross_patched "")
+    file(REMOVE_RECURSE "${PSYCROSS_FIXED_DIR}")
+else()
+    set(_psycross_first_pass FALSE)
+endif()
 
 function(psycross_fixup file)
+    if(NOT _psycross_first_pass)
+        return()
+    endif()
     cmake_parse_arguments(PARSE_ARGV 1 FX "" "FIND;REPLACE" "")
     set(_src "${PSYCROSS_DIR}/src/${file}")
     set(_dst "${PSYCROSS_FIXED_DIR}/${file}")
@@ -109,28 +155,30 @@ endfunction()
 
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${PORT_DIR}/fixups.cmake")
 include("${PORT_DIR}/fixups.cmake")
+list(REMOVE_DUPLICATES _psycross_patched)
 
 # Inline MIPS assembly compiles to nothing (port/include/port/prefix.h), so a
 # macro built on it silently does nothing. Each one in soul-re must have a C
 # version in port/include/port/hasm_inline.h or be known to be harmless.
-set(_asm_macros_harmless
-    _break          # debugger breakpoint
-    STACK_SET       # main loop on the scratchpad stack
-    STACK_RESTORE
-)
-file(READ "${PORT_DIR}/include/port/hasm_inline.h" _asm_ported)
-file(GLOB_RECURSE _asm_scan "${SOULRE_DIR}/include/Game/*.h" "${SOULRE_DIR}/include/Libs/SDK.h" "${SOULRE_DIR}/src/Game/*.c")
-foreach(_f IN LISTS _asm_scan)
-    file(STRINGS "${_f}" _defs REGEX "^[ \t]*#[ \t]*define[ \t]+[A-Za-z_0-9]+\\(.*(__asm__|asm)[ \t]*\\(")
-    foreach(_d IN LISTS _defs)
-        string(REGEX REPLACE "^[ \t]*#[ \t]*define[ \t]+([A-Za-z_0-9]+).*" "\\1" _name "${_d}")
-        if(NOT _name IN_LIST _asm_macros_harmless AND NOT _asm_ported MATCHES "#define ${_name}\\(")
-            file(RELATIVE_PATH _rel "${SOULRE_DIR}" "${_f}")
-            message(WARNING "rewraithed: inline-asm macro ${_name} (soul-re/${_rel}) has no C version in port/include/port/hasm_inline.h")
-        endif()
+if(_psycross_first_pass)
+    set(_asm_macros_harmless
+        _break          # debugger breakpoint
+        STACK_SET       # main loop on the scratchpad stack
+        STACK_RESTORE
+    )
+    file(READ "${PORT_DIR}/include/port/hasm_inline.h" _asm_ported)
+    file(GLOB_RECURSE _asm_scan "${SOULRE_DIR}/include/Game/*.h" "${SOULRE_DIR}/include/Libs/SDK.h" "${SOULRE_DIR}/src/Game/*.c")
+    foreach(_f IN LISTS _asm_scan)
+        file(STRINGS "${_f}" _defs REGEX "^[ \t]*#[ \t]*define[ \t]+[A-Za-z_0-9]+\\(.*(__asm__|asm)[ \t]*\\(")
+        foreach(_d IN LISTS _defs)
+            string(REGEX REPLACE "^[ \t]*#[ \t]*define[ \t]+([A-Za-z_0-9]+).*" "\\1" _name "${_d}")
+            if(NOT _name IN_LIST _asm_macros_harmless AND NOT _asm_ported MATCHES "#define ${_name}\\(")
+                file(RELATIVE_PATH _rel "${SOULRE_DIR}" "${_f}")
+                message(WARNING "rewraithed: inline-asm macro ${_name} (soul-re/${_rel}) has no C version in port/include/port/hasm_inline.h")
+            endif()
+        endforeach()
     endforeach()
-endforeach()
-list(REMOVE_DUPLICATES _psycross_patched)
+endif()
 
 # --- port/overrides.txt -----------------------------------------------------
 #   <file under soul-re/src>  <function>... [-D<define>...]
@@ -153,6 +201,7 @@ foreach(_line IN LISTS _override_lines)
         message(WARNING "overrides.txt: ${_file} no longer exists in soul-re")
         continue()
     endif()
+    game_version_file(_file "${_file}")
     list(LENGTH _parts _n)
     if(_n EQUAL 1)
         list(APPEND _dropped_files "${_file}")
@@ -172,7 +221,13 @@ endforeach()
 #   <file under soul-re/src>  <function>:<args>[:ret]  [<callee>:<args> ...]
 # The decomp's definition is renamed and the original compiled function,
 # from splat's asm/nonmatchings, is recompiled in its place (cmake/Hasm.cmake
-# turns GAME_ASM_FUNCTIONS into generated sources).
+# turns GAME_ASM_FUNCTIONS into generated sources). The prototype's
+# assembly is in soul-re/asm, the release's in soul-re/retail/asm.
+if(GAME_VERSION STREQUAL "RETAIL")
+    set(_asm_root "${SOULRE_DIR}/retail/asm")
+else()
+    set(_asm_root "${SOULRE_DIR}/asm")
+endif()
 set(GAME_ASM_FUNCTIONS_FILE "${PORT_DIR}/asm_functions.txt")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${GAME_ASM_FUNCTIONS_FILE}")
 file(STRINGS "${GAME_ASM_FUNCTIONS_FILE}" _asmfn_lines REGEX "^[^#]")
@@ -185,9 +240,10 @@ foreach(_line IN LISTS _asmfn_lines)
     string(REGEX REPLACE "[ \t]+" ";" _parts "${_line}")
     list(GET _parts 0 _file)
     list(GET _parts 1 _entry)
+    game_version_file(_file "${_file}")
     string(REGEX REPLACE ":.*" "" _func "${_entry}")
     string(REGEX REPLACE "\\.c$" "" _stem "${_file}")
-    set(_asm "${SOULRE_DIR}/asm/nonmatchings/${_stem}/${_func}.s")
+    set(_asm "${_asm_root}/nonmatchings/${_stem}/${_func}.s")
     if(NOT EXISTS "${_asm}")
         message(WARNING "asm_functions.txt: ${_asm} not found (run splat in soul-re); keeping the decomp's C for ${_func}")
         continue()
@@ -198,38 +254,27 @@ foreach(_line IN LISTS _asmfn_lines)
     list(APPEND GAME_ASM_FUNCTIONS "${_spec}")
 endforeach()
 
+# Every soul-re source goes to the fixed directory: the patched text where
+# there is one, else a plain copy. Files are only rewritten when they change,
+# so reconfiguring does not rebuild the whole game.
 list(REMOVE_DUPLICATES _patched_files)
-foreach(_file IN LISTS _patched_files)
-    file(RENAME "${GAME_FIXED_DIR}/${_file}.pending" "${GAME_FIXED_DIR}/${_file}")
-endforeach()
-
-# Some soul-re files are #included by another source rather than compiled
-# (RAZIEL.c includes STEERING.c, ANIMG2.c its helpers). The include search
-# finds a patched copy first, but the build only tracks what it read last
-# time, so the including source is compiled from a copy in the patched tree
-# as well: it is regenerated with the others and always sees the patches.
-foreach(_file IN LISTS GAME_FILES)
+file(GLOB_RECURSE _soulre_srcs RELATIVE "${SOULRE_DIR}/src" CONFIGURE_DEPENDS
+    "${SOULRE_DIR}/src/Game/*.c" "${SOULRE_DIR}/src/Overlays/*.c")
+foreach(_file IN LISTS _soulre_srcs)
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${SOULRE_DIR}/src/${_file}")
     if("${_file}" IN_LIST _patched_files)
-        continue()
+        file(COPY_FILE "${GAME_FIXED_DIR}/${_file}.pending" "${GAME_FIXED_DIR}/${_file}" ONLY_IF_DIFFERENT)
+        file(REMOVE "${GAME_FIXED_DIR}/${_file}.pending")
+    else()
+        get_filename_component(_dir "${GAME_FIXED_DIR}/${_file}" DIRECTORY)
+        file(MAKE_DIRECTORY "${_dir}")
+        file(COPY_FILE "${SOULRE_DIR}/src/${_file}" "${GAME_FIXED_DIR}/${_file}" ONLY_IF_DIFFERENT)
     endif()
-    file(STRINGS "${SOULRE_DIR}/src/${_file}" _incs REGEX "^[ \t]*#[ \t]*include[ \t]+\"Game/.*\\.c\"")
-    foreach(_inc IN LISTS _incs)
-        string(REGEX REPLACE ".*\"(Game/.*\\.c)\".*" "\\1" _inc "${_inc}")
-        if("${_inc}" IN_LIST _patched_files)
-            configure_file("${SOULRE_DIR}/src/${_file}" "${GAME_FIXED_DIR}/${_file}" COPYONLY)
-            list(APPEND _patched_files "${_file}")
-            break()
-        endif()
-    endforeach()
 endforeach()
 
-# Path actually compiled for a soul-re file (the patched copy if there is one).
+# Path compiled for a soul-re file.
 function(game_source_path out file)
-    if("${file}" IN_LIST _patched_files)
-        set(${out} "${GAME_FIXED_DIR}/${file}" PARENT_SCOPE)
-    else()
-        set(${out} "${SOULRE_DIR}/src/${file}" PARENT_SCOPE)
-    endif()
+    set(${out} "${GAME_FIXED_DIR}/${file}" PARENT_SCOPE)
 endfunction()
 
 set(GAME_SRCS "")
@@ -241,22 +286,42 @@ foreach(_file IN LISTS GAME_FILES)
 endforeach()
 list(LENGTH GAME_SRCS _n_game)
 list(LENGTH _patched_files _n_patched)
-message(STATUS "rewraithed: ${_n_game} game source files from soul-re (${_n_patched} patched)")
+message(STATUS "rewraithed (${GAME_VERSION}): ${_n_game} game source files from soul-re (${_n_patched} patched)")
 
 # --- overlays (port/overlays.txt) -------------------------------------------
-# Listed overlays are linked statically; build/overlay_registry.c maps each
-# overlay name to its C function table (the "const <table type> X = {" in its
-# sources), which port/src/relmod.c installs when the game loads the .drm.
+# Listed overlays are linked statically; build/overlay_registry-<version>.c
+# maps each overlay name to its C function table (the "const <table type> X ="
+# in its sources), which port/src/relmod.c installs when the game loads the
+# .drm.
 #
 # On PSX every overlay is loaded at 0x88000000, so their address-named
 # symbols (func_88xxxxxx, D_88xxxxxx, jtbl_88xxxxxx) repeat from one overlay
 # to the next. Each overlay's sources are compiled with a generated header
-# (build/overlays/<name>.h, force-included) that renames those symbols to
-# ovl_<name>_<symbol>. The same goes for functions that several overlays
-# each carry a copy of (e.g. FX_StartInstanceBurrow).
+# (build/overlays-<version>/<name>.h, force-included) that renames those
+# symbols to ovl_<name>_<symbol>. The same goes for functions that several
+# overlays each carry a copy of (e.g. FX_StartInstanceBurrow).
 set(GAME_OVERLAYS_FILE "${PORT_DIR}/overlays.txt")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${GAME_OVERLAYS_FILE}")
 file(STRINGS "${GAME_OVERLAYS_FILE}" _overlay_lines REGEX "^[^#]")
+
+# soul-re's sources of overlay <ovl> for this version (paths under src/)
+function(game_overlay_files out ovl)
+    file(GLOB _all RELATIVE "${SOULRE_DIR}/src" "${SOULRE_DIR}/src/Overlays/${ovl}/*.c")
+    set(_r "")
+    foreach(_f IN LISTS _all)
+        if(_f MATCHES "-JLY14\\.c$")
+            if(GAME_VERSION STREQUAL "JLY14")
+                list(APPEND _r "${_f}")
+            endif()
+        else()
+            game_version_file(_v "${_f}")
+            if(_v STREQUAL _f)
+                list(APPEND _r "${_f}")
+            endif()
+        endif()
+    endforeach()
+    set(${out} "${_r}" PARENT_SCOPE)
+endfunction()
 
 # first pass: functions defined at file scope (a definition starts in column
 # 0 and has no ';' on its line) in more than one overlay
@@ -267,10 +332,10 @@ foreach(_ovl IN LISTS _overlay_lines)
     if(_ovl STREQUAL "")
         continue()
     endif()
-    file(GLOB _ovl_srcs "${SOULRE_DIR}/src/Overlays/${_ovl}/*.c")
+    game_overlay_files(_ovl_rel "${_ovl}")
     set(_defs "")
-    foreach(_f IN LISTS _ovl_srcs)
-        file(STRINGS "${_f}" _lines REGEX "^[A-Za-z_][A-Za-z0-9_ \t*]*[ \t*]([A-Za-z_][A-Za-z0-9_]*)[ \t]*\\([^;]*$")
+    foreach(_rel IN LISTS _ovl_rel)
+        file(STRINGS "${SOULRE_DIR}/src/${_rel}" _lines REGEX "^[A-Za-z_][A-Za-z0-9_ \t*]*[ \t*]([A-Za-z_][A-Za-z0-9_]*)[ \t]*\\([^;]*$")
         foreach(_l IN LISTS _lines)
             if(_l MATCHES "^(static|typedef|extern|if|else|while|for|switch|return)[ \t(]")
                 continue()
@@ -298,22 +363,27 @@ foreach(_ovl IN LISTS _overlay_lines)
     if(_ovl STREQUAL "")
         continue()
     endif()
-    # soul-re's sources, plus port/overlays/<name> for overlay data that
-    # soul-re leaves to the PSX libraries linked into the overlay
-    file(GLOB _ovl_found CONFIGURE_DEPENDS "${SOULRE_DIR}/src/Overlays/${_ovl}/*.c" "${PORT_DIR}/overlays/${_ovl}/*.c")
-    if(NOT _ovl_found)
+    # soul-re's sources (through the fixed directory, like the game's own),
+    # plus port/overlays/<name> for overlay data that soul-re leaves to the
+    # PSX libraries linked into the overlay
+    game_overlay_files(_ovl_rel "${_ovl}")
+    set(_ovl_srcs "")
+    foreach(_rel IN LISTS _ovl_rel)
+        game_source_path(_f "${_rel}")
+        list(APPEND _ovl_srcs "${_f}")
+    endforeach()
+    file(GLOB _ovl_port CONFIGURE_DEPENDS "${PORT_DIR}/overlays/${_ovl}/*.c")
+    foreach(_f IN LISTS _ovl_port)
+        # a copy per version, which gets that version's renaming header
+        get_filename_component(_name "${_f}" NAME)
+        set(_copy "${GAME_FIXED_DIR}/port-overlays/${_ovl}/${_name}")
+        configure_file("${_f}" "${_copy}" COPYONLY)
+        list(APPEND _ovl_srcs "${_copy}")
+    endforeach()
+    if(NOT _ovl_srcs)
         message(WARNING "overlays.txt: no sources for overlay ${_ovl}")
         continue()
     endif()
-    # soul-re files go through port/fixups.cmake like the game's own
-    set(_ovl_srcs "")
-    foreach(_f IN LISTS _ovl_found)
-        file(RELATIVE_PATH _rel "${SOULRE_DIR}/src" "${_f}")
-        if(_rel MATCHES "^Overlays/")
-            game_source_path(_f "${_rel}")
-        endif()
-        list(APPEND _ovl_srcs "${_f}")
-    endforeach()
     list(APPEND OVERLAY_SRCS ${_ovl_srcs})
 
     # renaming header for the address-named symbols the overlay uses
@@ -340,7 +410,7 @@ foreach(_ovl IN LISTS _overlay_lines)
     foreach(_sym IN LISTS _syms)
         string(APPEND _hdr "#define ${_sym} ovl_${_ovl}_${_sym}\n")
     endforeach()
-    set(_hdr_path "${CMAKE_CURRENT_BINARY_DIR}/overlays/${_ovl}.h")
+    set(_hdr_path "${CMAKE_CURRENT_BINARY_DIR}/overlays-${GAME_VERSION_LOWER}/${_ovl}.h")
     file(CONFIGURE OUTPUT "${_hdr_path}" CONTENT "${_hdr}" @ONLY)
     if(MSVC)
         set_property(SOURCE ${_ovl_srcs} APPEND PROPERTY COMPILE_OPTIONS "/FI${_hdr_path}")
@@ -364,15 +434,16 @@ foreach(_ovl IN LISTS _overlay_lines)
         endif()
     endforeach()
     if(_table STREQUAL "")
-        message(WARNING "overlays.txt: overlay ${_ovl} has no C function table yet")
+        message(WARNING "overlays.txt: overlay ${_ovl} has no C function table yet (${GAME_VERSION})")
     endif()
 endforeach()
 list(LENGTH OVERLAY_SRCS _n_ovl)
-message(STATUS "rewraithed: ${_n_ovl} overlay source files")
+message(STATUS "rewraithed (${GAME_VERSION}): ${_n_ovl} overlay source files")
 
+set(_registry_path "${CMAKE_CURRENT_BINARY_DIR}/overlay_registry-${GAME_VERSION_LOWER}.c")
 set(_registry "/* Generated by cmake/Game.cmake from port/overlays.txt. Do not edit. */\n#include \"common.h\"\n#include \"port/overlay.h\"\n\n${_reg_decls}\nconst PortOverlay port_overlays[] = {\n${_reg_entries}    { NULL, NULL, 0 },\n};\n")
-file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/overlay_registry.c" CONTENT "${_registry}" @ONLY)
-list(APPEND OVERLAY_SRCS "${CMAKE_CURRENT_BINARY_DIR}/overlay_registry.c")
+file(CONFIGURE OUTPUT "${_registry_path}" CONTENT "${_registry}" @ONLY)
+list(APPEND OVERLAY_SRCS "${_registry_path}")
 
 foreach(_entry IN LISTS _file_defines)
     string(REPLACE "|" ";" _entry "${_entry}")
@@ -385,18 +456,50 @@ endforeach()
 # --- per-file char signedness, taken from soul-re's Makefile ---------------
 # Files built with -funsigned-char on PSX get /J here, so the list follows
 # the decomp automatically.
-file(STRINGS "${SOULRE_DIR}/Makefile" _unsigned_lines REGEX "^\\$\\(BUILD_DIR\\)/src/.*\\.c\\.o: CFLAGS \\+= -funsigned-char")
+file(STRINGS "${SOULRE_DIR}/Makefile" _unsigned_lines REGEX "^\\$\\(BUILD_DIR\\)/src/.*\\.c\\.o.*: CFLAGS \\+= -funsigned-char")
 foreach(_line IN LISTS _unsigned_lines)
-    string(REGEX REPLACE "^\\$\\(BUILD_DIR\\)/src/(.*\\.c)\\.o:.*" "\\1" _file "${_line}")
-    game_source_path(_path "${_file}")
-    if(MSVC)
-        set_property(SOURCE "${_path}" APPEND PROPERTY COMPILE_OPTIONS /J)
-    else()
-        set_property(SOURCE "${_path}" APPEND PROPERTY COMPILE_OPTIONS -funsigned-char)
-    endif()
+    string(REGEX MATCHALL "src/[^ :]+\\.c\\.o" _objs "${_line}")
+    foreach(_obj IN LISTS _objs)
+        string(REGEX REPLACE "^src/(.*\\.c)\\.o$" "\\1" _file "${_obj}")
+        game_source_path(_path "${_file}")
+        if(MSVC)
+            set_property(SOURCE "${_path}" APPEND PROPERTY COMPILE_OPTIONS /J)
+        else()
+            set_property(SOURCE "${_path}" APPEND PROPERTY COMPILE_OPTIONS -funsigned-char)
+        endif()
+    endforeach()
+endforeach()
+
+# --- original compiled functions (port/asm_functions.txt) --------------------
+set(GAME_ASM_OUTPUTS "")
+foreach(_spec IN LISTS GAME_ASM_FUNCTIONS)
+    string(REPLACE "|" ";" _spec "${_spec}")
+    list(GET _spec 0 _func)
+    list(GET _spec 1 _asm)
+    # remaining items: the asm_functions.txt line (file, entry, callees...)
+    list(SUBLIST _spec 3 -1 _rest)
+    list(GET _rest 0 _entry)
+    list(SUBLIST _rest 1 -1 _callees)
+    set(_gen "${CMAKE_CURRENT_BINARY_DIR}/generated/${GAME_VERSION_LOWER}")
+    set(_out "${_gen}/asmfn_${_func}.c")
+    set(_args --gte "${SOULRE_DIR}/include/gte_macros.s" --out "${_out}" --entry "${_entry}")
+    foreach(_c IN LISTS _callees)
+        list(APPEND _args --extern "${_c}")
+    endforeach()
+    add_custom_command(
+        OUTPUT "${_out}"
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "${_gen}"
+        COMMAND Python3::Interpreter -I "${CMAKE_CURRENT_SOURCE_DIR}/tools/hasm2c.py" ${_args} "${_asm}"
+        DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/tools/hasm2c.py" "${_asm}" "${SOULRE_DIR}/include/gte_macros.s"
+        COMMENT "Recompiling the original ${_func} (${GAME_VERSION})"
+        VERBATIM
+    )
+    set_source_files_properties("${_out}" PROPERTIES COMPILE_DEFINITIONS PORT_NATIVE GENERATED TRUE)
+    list(APPEND GAME_ASM_OUTPUTS "${_out}")
 endforeach()
 
 # --- port sources -------------------------------------------------------------
+# Compiled into both versions (the game's structs differ between them).
 file(GLOB_RECURSE PORT_SRCS CONFIGURE_DEPENDS "${PORT_DIR}/src/*.c" "${PORT_DIR}/src/*.cpp")
 
 # port/src/native: plain host code (OS headers etc.) that must not see the
@@ -408,39 +511,42 @@ set(PORT_SHARED_SRCS "${PORT_DIR}/shared/settings.c" "${PORT_DIR}/shared/dc_disc
 list(APPEND PORT_SRCS ${PORT_SHARED_SRCS})
 list(APPEND PORT_NATIVE_SRCS ${PORT_SHARED_SRCS})
 
-set_source_files_properties(${PORT_NATIVE_SRCS} PROPERTIES COMPILE_DEFINITIONS PORT_NATIVE)
-set_property(SOURCE "${PORT_DIR}/src/native/discord_rpc.c" APPEND PROPERTY COMPILE_DEFINITIONS
-    "REWRAITHED_DISCORD_APP_ID=\"${REWRAITHED_DISCORD_APP_ID}\""
-    "REWRAITHED_VERSION_TEXT=\"${REWRAITHED_VERSION}\"")
+if(_psycross_first_pass)
+    set_source_files_properties(${PORT_NATIVE_SRCS} PROPERTIES COMPILE_DEFINITIONS PORT_NATIVE)
+    set_property(SOURCE "${PORT_DIR}/src/native/discord_rpc.c" APPEND PROPERTY COMPILE_DEFINITIONS
+        "REWRAITHED_DISCORD_APP_ID=\"${REWRAITHED_DISCORD_APP_ID}\""
+        "REWRAITHED_VERSION_TEXT=\"${REWRAITHED_VERSION}\"")
+endif()
 
-include("${CMAKE_CURRENT_LIST_DIR}/Hasm.cmake")
-
-add_executable(rewraithed ${GAME_SRCS} ${OVERLAY_SRCS} ${PORT_SRCS} "${HASM_OUTPUT}" ${LIBGTE_OUTPUT} ${GAME_ASM_OUTPUTS})
-target_compile_definitions(rewraithed PRIVATE PORT_GAME_LIBGTE=${PORT_GAME_LIBGTE})
+add_executable(${GAME_TARGET} ${GAME_SRCS} ${OVERLAY_SRCS} ${PORT_SRCS} ${GAME_ASM_OUTPUTS})
+target_compile_definitions(${GAME_TARGET} PRIVATE PORT_GAME_LIBGTE=${PORT_GAME_LIBGTE})
 
 # the exe's icon (art/rewraithed.ico, by MsULTIMATEMAX), which SDL also gives the window
 if(WIN32)
-    target_sources(rewraithed PRIVATE "${PORT_DIR}/res/rewraithed.rc")
+    target_sources(${GAME_TARGET} PRIVATE "${PORT_DIR}/res/rewraithed.rc")
 endif()
 
-# The game looks for the disc image in a "disc" folder next to the exe
-# (port/src/native/disc_folder_win32.c); create it so it is easy to find.
-add_custom_command(TARGET rewraithed POST_BUILD
-    COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_FILE_DIR:rewraithed>/disc"
+# The game looks for the disc image in "disc\proto" (July 14) or
+# "disc\retail" next to the exe (port/src/native/disc_folder_win32.c);
+# create them so they are easy to find.
+add_custom_command(TARGET ${GAME_TARGET} POST_BUILD
+    COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_FILE_DIR:${GAME_TARGET}>/disc/proto"
+    COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_FILE_DIR:${GAME_TARGET}>/disc/retail"
     VERBATIM
 )
 
-target_include_directories(rewraithed PRIVATE
+target_include_directories(${GAME_TARGET} PRIVATE
     "${PORT_DIR}/include"
     "${PORT_DIR}/shared"
     "${SOULRE_DIR}/include"
-    "${GAME_FIXED_DIR}"   # patched copies shadow soul-re/src for #include "Game/..."
-    "${SOULRE_DIR}/src"
+    "${GAME_FIXED_DIR}"   # patched copies, for #include "Game/..."
     "${pl_mpeg_SOURCE_DIR}"   # pl_mpeg.h (dc_movies.c)
 )
 
-target_compile_definitions(rewraithed PRIVATE
+target_compile_definitions(${GAME_TARGET} PRIVATE
     PC_PORT
+    VERSION_${GAME_VERSION}   # soul-re's version switch (struct layouts)
+    PORT_RETAIL=$<STREQUAL:${GAME_VERSION},RETAIL>
     NON_MATCHING   # use the decomp's C bodies for not-yet-matching functions
     # SKIP_ASM stays undefined: overlays keep their real build in the
     # "#ifndef SKIP_ASM" branch. INCLUDE_ASM still compiles to nothing,
@@ -451,7 +557,7 @@ target_compile_definitions(rewraithed PRIVATE
 )
 
 if(MSVC)
-    target_compile_options(rewraithed PRIVATE
+    target_compile_options(${GAME_TARGET} PRIVATE
         "/FI${PORT_DIR}/include/port/prefix.h"
         /W1
         /wd4068  # unknown pragma (GCC pragmas in soul-re headers)
@@ -462,10 +568,10 @@ if(MSVC)
     # static data must stay below 16 MB, so the image keeps a fixed low base,
     # and the PSX-style RAM view at 0x80000000 needs a large-address-aware
     # process.
-    target_link_options(rewraithed PRIVATE /DYNAMICBASE:NO /FIXED /BASE:0x400000 /LARGEADDRESSAWARE)
-    set_target_properties(rewraithed PROPERTIES VS_DEBUGGER_WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+    target_link_options(${GAME_TARGET} PRIVATE /DYNAMICBASE:NO /FIXED /BASE:0x400000 /LARGEADDRESSAWARE)
+    set_target_properties(${GAME_TARGET} PROPERTIES VS_DEBUGGER_WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
 else()
-    target_compile_options(rewraithed PRIVATE -include "${PORT_DIR}/include/port/prefix.h")
+    target_compile_options(${GAME_TARGET} PRIVATE -include "${PORT_DIR}/include/port/prefix.h")
 endif()
 
-target_link_libraries(rewraithed PRIVATE psycross SDL2::SDL2-static mfplat mfuuid ole32)
+target_link_libraries(${GAME_TARGET} PRIVATE rewraithed_hasm psycross SDL2::SDL2-static mfplat mfuuid ole32)

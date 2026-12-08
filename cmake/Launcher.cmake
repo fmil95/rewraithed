@@ -31,4 +31,4 @@ target_compile_definitions(rewraithed-launcher PRIVATE _CRT_SECURE_NO_WARNINGS U
 target_link_libraries(rewraithed-launcher PRIVATE comctl32 winhttp advapi32)
 
 # the game and the launcher go together
-add_dependencies(rewraithed-launcher rewraithed)
+add_dependencies(rewraithed-launcher rewraithed rewraithed-retail)

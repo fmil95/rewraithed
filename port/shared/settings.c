@@ -90,6 +90,7 @@ void port_settings_defaults(PortSettings *s)
     s->pgxp = 0;
     s->antialiasing = 0;
 
+    s->gameVersion = GAME_JULY14;
     s->skipIntros = SKIP_NONE;
     s->dithering = 0;
     s->blendDistances = BLEND_PSX;
@@ -349,6 +350,10 @@ int port_settings_load(PortSettings *s, const char *path)
         {
             s->skipIntros = (_stricmp(value, "Menu") == 0) ? SKIP_TO_MENU : ((_stricmp(value, "Game") == 0) ? SKIP_TO_GAME : SKIP_NONE);
         }
+        else if (_stricmp(key, "GameVersion") == 0)
+        {
+            s->gameVersion = (_stricmp(value, "Retail") == 0) ? GAME_RETAIL : GAME_JULY14;
+        }
         else if (_stricmp(key, "Dithering") == 0)       s->dithering = yes(value);
         else if (_stricmp(key, "BlendDistances") == 0)
         {
@@ -424,6 +429,7 @@ int port_settings_save(const PortSettings *s, const char *path)
     fprintf(f, "\n[Game]\n");
     fprintf(f, "Area=%s\n", s->area);
     fprintf(f, "EarlierAreas=%s\n", s->earlierAreas);
+    fprintf(f, "GameVersion=%s\n", (s->gameVersion == GAME_RETAIL) ? "Retail" : "July14");
     fprintf(f, "SkipIntros=%s\n", skip_names[s->skipIntros]);
     fprintf(f, "Dithering=%s\n", s->dithering ? "On" : "Off");
     fprintf(f, "BlendDistances=%s\n", (s->blendDistances == BLEND_ORIGINAL) ? "Original" : "PSX");

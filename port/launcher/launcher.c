@@ -1,6 +1,8 @@
 /*
  * Rewraithed launcher: edits rewraithed.ini (shared with the game, see
- * port/shared/settings.c) and starts rewraithed.exe from the same folder.
+ * port/shared/settings.c) and starts the game from the same folder:
+ * rewraithed.exe (July 14) or rewraithed-retail.exe (Retail), as Game
+ * Version says.
  *
  * Left panel: video options. Right panel: game options and the Controls
  * window. Yes/No options are pairs of check squares of which one is set.
@@ -32,7 +34,7 @@ enum
     ID_FILTERING, ID_AA, ID_AREA,
     ID_SKIP, ID_DITHER, ID_PRELOAD_YES, ID_PRELOAD_NO, ID_DEBUG_YES, ID_DEBUG_NO,
     ID_LOG_YES, ID_LOG_NO, ID_DISCORD_YES, ID_DISCORD_NO, ID_DC_YES, ID_DC_NO, ID_PROTO_YES, ID_PROTO_NO, ID_MOV_DC, ID_MOV_PC, ID_MOV_PSX, ID_NOLB_YES, ID_NOLB_NO, ID_FPS, ID_CONTROLS, ID_JOYSTICK,
-    ID_PARAMS, ID_PLAY, ID_UPDATE, ID_QOLS, ID_FOCUS, ID_EXTRACT_EARLIER, ID_LOAD_EARLIER, ID_MODS, ID_BLEND,
+    ID_PARAMS, ID_PLAY, ID_UPDATE, ID_QOLS, ID_FOCUS, ID_EXTRACT_EARLIER, ID_LOAD_EARLIER, ID_MODS, ID_BLEND, ID_GAME_VERSION,
 };
 
 typedef struct { int w, h; } Resolution;
@@ -375,6 +377,11 @@ static void build_ui(HWND hwnd)
     combo_row(hwnd, L"FPS Limit", 24, y, 96, 124, 176, ID_FPS,
         L"How many frames a second the game runs at. 30 is the original rate of the game, 60 is smoother.");
 
+    /* last row of the box, just above Extract Earlier Areas */
+    combo_row(hwnd, L"Game Version", 24, 408, 96, 124, 176, ID_GAME_VERSION,
+        L"Which game Play starts. July 14: the prototype of July 14, 1999, from its disc image in disc\\proto "
+        L"next to the game. Retail: the game as released in the US, from its disc image in disc\\retail.");
+
     /* --- right: game --- */
     control(hwnd, L"BUTTON", L"Game", BS_GROUPBOX, 324, 18, 316, 434, 0);
 
@@ -400,7 +407,8 @@ static void build_ui(HWND hwnd)
     EnableWindow(GetDlgItem(hwnd, ID_DEBUG_NO), FALSE);
 #else
     yes_no_row(hwnd, L"Enable Debug Menu", 336, y, 144, 484, ID_DEBUG_YES,
-        L"Opens the game's debug menu. In game, press Backspace, or Attack and Feed at the same time.");
+        L"Opens the game's debug menu. In game, press Backspace, or Attack and Feed at the same time. "
+        L"July 14 only: the retail game has no debug menu.");
 #endif
     y += 36;
     yes_no_row(hwnd, L"Enable Logging", 336, y, 144, 484, ID_LOG_YES,
@@ -537,6 +545,10 @@ static void build_ui(HWND hwnd)
     combo_add(ID_DITHER, L"Off");
     combo_add(ID_DITHER, L"On");
 
+    /* in GAME_* order */
+    combo_add(ID_GAME_VERSION, L"July 14");
+    combo_add(ID_GAME_VERSION, L"Retail");
+
     /* in BLEND_* order */
     combo_add(ID_BLEND, L"Original");
     combo_add(ID_BLEND, L"PSX Blend");
@@ -662,6 +674,7 @@ static void show_settings(void)
     combo_set(ID_SKIP, settings.skipIntros);
     combo_set(ID_DITHER, settings.dithering ? 1 : 0);
     combo_set(ID_BLEND, settings.blendDistances);
+    combo_set(ID_GAME_VERSION, settings.gameVersion);
 #ifdef NDEBUG
     yes_no_set(ID_DEBUG_YES, 0);                /* Debug builds only */
 #else
@@ -741,6 +754,7 @@ static void read_settings(void)
     settings.skipIntros = combo_get(ID_SKIP);
     settings.dithering = combo_get(ID_DITHER) == 1;
     settings.blendDistances = combo_get(ID_BLEND);
+    settings.gameVersion = (combo_get(ID_GAME_VERSION) == GAME_RETAIL) ? GAME_RETAIL : GAME_JULY14;
     settings.preloadChunks = 0;
 #ifndef NDEBUG
     settings.debugMenu = yes_no_get(ID_DEBUG_YES);  /* a Release launcher keeps it as saved */
@@ -833,6 +847,12 @@ static void focus_game_window(const PROCESS_INFORMATION *pi)
     }
 }
 
+/* the game the Game Version list picks (cmake/Game.cmake builds both) */
+static const wchar_t *game_exe_name(void)
+{
+    return (settings.gameVersion == GAME_RETAIL) ? L"rewraithed-retail.exe" : L"rewraithed.exe";
+}
+
 static int play(void)
 {
     wchar_t exe[MAX_PATH];
@@ -875,7 +895,7 @@ static int play(void)
         *slash = L'\0';
     }
 
-    swprintf(exe, MAX_PATH, L"%s\\rewraithed.exe", dir);
+    swprintf(exe, MAX_PATH, L"%s\\%s", dir, game_exe_name());
 
     memset(&si, 0, sizeof(si));
     si.cb = sizeof(si);
@@ -883,8 +903,10 @@ static int play(void)
     /* no console window: with logging on, output goes to rewraithed.log */
     if (!CreateProcessW(exe, NULL, NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL, dir, &si, &pi))
     {
-        MessageBoxW(main_window, L"Could not start rewraithed.exe. It must be in the same folder as the launcher.",
-            L"Rewraithed", MB_ICONERROR);
+        wchar_t text[200];
+
+        swprintf(text, 200, L"Could not start %s. It must be in the same folder as the launcher.", game_exe_name());
+        MessageBoxW(main_window, text, L"Rewraithed", MB_ICONERROR);
         return 0;
     }
 
