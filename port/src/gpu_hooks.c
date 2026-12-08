@@ -641,6 +641,16 @@ void port_DrawOTag(u_long *p)
         port_trace_state();
     }
 
+    {
+        int port_obj_trace_on(void);
+        void port_obj_trace(void);
+
+        if (port_obj_trace_on())
+        {
+            port_obj_trace();
+        }
+    }
+
     port_dump_segments();
 
     /* The PSX mirrors main RAM at 0x00000000 (KUSEG); the game sometimes

@@ -1102,3 +1102,17 @@ game_fixup(Game/LOAD3D.c
 game_fixup(Game/DEBUG.c
     FIND    "    vsprintf(msg, fmt, ap);\n    FONT_Print(msg);\n"
     REPLACE "    vsprintf(msg, fmt, ap);\n    printf(\"[rewraithed] fatal error: %s\\n\", msg);\n    fflush(stdout);\n    FONT_Print(msg);\n")
+
+# MulMatrix/MulMatrix2 multiplied into a local matrix and copied all of it
+# back, its translation too, which was never set: whatever was on the stack
+# replaced the result's translation. PsyQ's write only the rotation. A
+# pushed block's root matrix goes through MulMatrix2 (its ADD_WORLDROT
+# controller, ANMCTRLR.c), so it took its position from the stack and
+# vanished; in the release, whose stack differs, every time.
+psycross_fixup(psx/LIBGTE.C
+    FIND    "	gte_MulMatrix0(m0, m1, &tmp);\n\n	*m0 = tmp;\n"
+    REPLACE "	gte_MulMatrix0(m0, m1, &tmp);\n\n	{ int i; for (i = 0; i < 9; i++) (&m0->m[0][0])[i] = (&tmp.m[0][0])[i]; }\n")
+
+psycross_fixup(psx/LIBGTE.C
+    FIND    "	gte_MulMatrix0(m0, m1, &tmp);\n\n	*m1 = tmp;\n"
+    REPLACE "	gte_MulMatrix0(m0, m1, &tmp);\n\n	{ int i; for (i = 0; i < 9; i++) (&m1->m[0][0])[i] = (&tmp.m[0][0])[i]; }\n")
