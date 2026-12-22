@@ -15,6 +15,7 @@
 #include "port/cd_drive.h"
 #include "uncut_forges.h"
 #include "uncut_kain2.h"
+#include "uncut_lost_music.h"
 #include "uncut_spirit_cast.h"
 
 #include <stdio.h>
@@ -697,6 +698,70 @@ static void scan_lost_mods(const char *lost, port_mod_file_cb cb)
     port_scan_folder(own_mods, cb, NULL);
 }
 
+static unsigned char *read_whole_file(const char *file, long *size)
+{
+    unsigned char *data;
+    FILE *f;
+    long n;
+
+    if ((f = fopen(file, "rb")) == NULL)
+    {
+        return NULL;
+    }
+
+    fseek(f, 0, SEEK_END);
+    n = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    data = (n > 0) ? (unsigned char *)malloc((size_t)n) : NULL;
+
+    if ((data == NULL) || (fread(data, 1, (size_t)n, f) != (size_t)n))
+    {
+        free(data);
+        data = NULL;
+    }
+
+    fclose(f);
+    *size = n;
+    return data;
+}
+
+/* -uncut: the music of the Lost Levels that name none (uncut_lost_music.c).
+ * The first file added is the one served, so this comes right before the Lost
+ * Levels' own files and reads the level editor's edits (lost\mods) first. */
+static unsigned char *lost_music_read(void *ctx, const char *path, long *size)
+{
+    char folder[MAX_PATH_LENGTH];
+    char file[MAX_PATH_LENGTH * 2];
+    unsigned char *data;
+
+    (void)ctx;
+
+    lost_levels_folder(folder, sizeof(folder));
+    snprintf(file, sizeof(file), "%s\\mods%s", folder, path);
+
+    if ((data = read_whole_file(file, size)) == NULL)
+    {
+        snprintf(file, sizeof(file), "%s%s", folder, path);
+        data = read_whole_file(file, size);
+    }
+
+    return data;
+}
+
+static void lost_music_add(void *ctx, const char *path, const unsigned char *data, long size)
+{
+    (void)ctx;
+    add_mod_data(path, data, size, "-uncut's music");
+}
+
+static void add_uncut_lost_music(void)
+{
+    if (port_has_flag("-uncut"))
+    {
+        uncut_lost_music(lost_music_read, lost_music_add);
+    }
+}
+
 static void add_earlier_areas(void)
 {
     const char *date = port_arg("-earlierareas");
@@ -724,6 +789,7 @@ static void add_earlier_areas(void)
         }
 
         lost_levels_folder(earlier_folder, sizeof(earlier_folder));
+        add_uncut_lost_music();
         scan_lost_mods(earlier_folder, add_mod_file);
         port_scan_folder(earlier_folder, add_lost_file, NULL);
         printf("[rewraithed] lost levels: from %s\n", earlier_folder);
@@ -846,6 +912,7 @@ static void add_uncut_lost_units(void)
     }
 
     read_disc_directories();
+    add_uncut_lost_music();
     scan_lost_mods(folder, add_lost_new_unit_file);
     port_scan_folder(folder, add_lost_new_unit_file, NULL);
     printf("[rewraithed] -uncut: the Lost Levels' own units, from %s\n", folder);
@@ -908,9 +975,6 @@ static unsigned char *sunlight_forge_read(void *ctx, const char *path, long *siz
 {
     static const char lost[] = "\\kain2\\area\\forge\\bin\\";
     char file[MAX_PATH_LENGTH];
-    unsigned char *data;
-    FILE *f;
-    long n;
 
     (void)ctx;
 
@@ -922,25 +986,7 @@ static unsigned char *sunlight_forge_read(void *ctx, const char *path, long *siz
     lost_levels_folder(file, sizeof(file));
     snprintf(file + strlen(file), sizeof(file) - strlen(file), "\\sunlight\\%s", path + sizeof(lost) - 1);
 
-    if ((f = fopen(file, "rb")) == NULL)
-    {
-        return NULL;
-    }
-
-    fseek(f, 0, SEEK_END);
-    n = ftell(f);
-    fseek(f, 0, SEEK_SET);
-    data = (n > 0) ? (unsigned char *)malloc((size_t)n) : NULL;
-
-    if ((data == NULL) || (fread(data, 1, (size_t)n, f) != (size_t)n))
-    {
-        free(data);
-        data = NULL;
-    }
-
-    fclose(f);
-    *size = n;
-    return data;
+    return read_whole_file(file, size);
 }
 
 static void sunlight_forge_add(void *ctx, const char *path, const unsigned char *data, long size)

@@ -65,6 +65,12 @@ if(TARGET rewraithed-jly14)
         game_regression(kain2_chrono_${variant} ${game_target}
             "${PORT_DIR}/tests/kain2/kain2_chrono.c" "uncut_kain2;uncut_forges;EVENT;LOAD3D;RESOLVE;SPLINE")
         target_include_directories(test_kain2_chrono_${variant} PRIVATE "${PORT_DIR}/src")
+        game_regression(lost_music_${variant} ${game_target}
+            "${PORT_DIR}/tests/lost_music/lost_music.c" "uncut_lost_music;uncut_forges;LOAD3D;RESOLVE;SOUND")
+        target_include_directories(test_lost_music_${variant} PRIVATE "${PORT_DIR}/src")
+        # SOUND.c names functions of other modules, which the test does not call
+        target_link_options(test_lost_music_${variant} PRIVATE -Wl,--unresolved-symbols=ignore-all
+            -Wl,--wrap=LOAD_DoesFileExist)
         game_regression(warp_gates_${variant} ${game_target}
             "${PORT_DIR}/tests/warpgates/warp_gates.c" "warpgate_hooks;STREAM")
         game_regression(debug_menu_${variant} ${game_target}
