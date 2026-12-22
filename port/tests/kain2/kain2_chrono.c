@@ -297,7 +297,8 @@ enum
     HINT_ID = 200, BRIEF_ID, ELDER_PATH_ID,                 /* under1 */
     DUMAH_OTHER_ID = 300, DUMAH_SOUND_ID,                   /* nighta4 */
     /* the builder's */
-    SOUL_ID = 6468, FLASH_ID, STAND_ID, BLAST_ID, POSE_ID, CAMERA_ID, SOUND_ID = CAMERA_ID + 6, SPOT_ID, SPOT_CAMERA_ID,
+    FLASH_ID = 6469, STAND_ID, BLAST_ID, POSE_ID, CAMERA_ID, SOUND_ID = CAMERA_ID + 6, SPOT_ID, SPOT_CAMERA_ID,
+    SOUL_ID = 6483,     /* not 6468, Raziel's start in the Cathedral Pinnacle (defiance_level.c) */
 };
 
 /* the sfx of nighta4's marker: in both banks, only in nighta4's, in no bank */

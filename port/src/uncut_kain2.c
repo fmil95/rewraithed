@@ -37,12 +37,14 @@
 #define EVENT_SIZE      0x1C
 #define OBJECT_SIZE     0x14    /* EventInstanceObject, the largest */
 
-/* lost_levels.c, NEW_UNIQUE_ID: 6450 to 6467 are taken (uncut_forges.c).
- * The six cameras of kain2_fight have the IDs from CAMERA_ID. */
+/* lost_levels.c, NEW_UNIQUE_ID: 6450 to 6467 are taken (uncut_forges.c), and
+ * 6468 is Raziel's start in the Cathedral Pinnacle (defiance_level.c). The
+ * six cameras of kain2_fight have the IDs from CAMERA_ID, and chrono18's two
+ * have 6481 and 6482. */
 enum
 {
-    SOUL_ID = 6468, FLASH_ID, STAND_ID, BLAST_ID, HOST_ID, CAMERA_ID, SOUND_ID = CAMERA_ID + 6,
-    SPOT_ID, SPOT_CAMERA_ID
+    FLASH_ID = 6469, STAND_ID, BLAST_ID, HOST_ID, CAMERA_ID, SOUND_ID = CAMERA_ID + 6,
+    SPOT_ID, SPOT_CAMERA_ID, SOUL_ID = 6483
 };
 
 /* nighta4 has its flash prop 54 over Raziel's marker and the last key of its
@@ -923,7 +925,7 @@ static int kain2_fight(Drm *d, Drm *door, Drm *dumah, Bank *bank, const Bank *du
         { PAN_CAMERA, 212, 0, pan_camera, COUNT(pan_camera) }, { FRONT_CAMERA, 213, 0, front_camera, COUNT(front_camera) },
         { DOOR_CAMERA, 214, 1, door_camera, COUNT(door_camera) }, { DOOR_TARGET, 215, 1, door_target, COUNT(door_target) }
     };
-    static const int prop[] = { SOUL, FLASH, STAND_MARKER, BLAST, HOST };  /* SOUL_ID to HOST_ID */
+    static const int prop[] = { FLASH, STAND_MARKER, BLAST, HOST };    /* FLASH_ID to HOST_ID */
     static const short stand[3] = { STAND, 0 }, flash[3] = { STAND, FLASH_HEIGHT }, blast[3] = { 3402, -462, 1650 };
     long unit = hash_unit(FIGHT_UNIT), doorUnit = hash_unit(DOOR_UNIT), ev, intros, count, it, id;
     long portalCamera = intro_id(d, "campath", 17), portalTarget = intro_id(d, "campath", 35);
@@ -964,7 +966,7 @@ static int kain2_fight(Drm *d, Drm *door, Drm *dumah, Bank *bank, const Bank *du
     }
 
     count = g32(d, g32(d, 0) + 0x08);
-    intros = grow_intros(d, COUNT(prop) + COUNT(camera));
+    intros = grow_intros(d, 1 + COUNT(prop) + COUNT(camera));
     add_object_name(d, "walsoul");
     add_object_name(d, "boshost");
     ev = add_event(d, -7);
@@ -996,9 +998,11 @@ static int kain2_fight(Drm *d, Drm *door, Drm *dumah, Bank *bank, const Bank *du
     index[PORTAL_TARGET] = event_object(d, ev, EVENT_ID_INSTANCE, 0, unit, portalTarget);
     index[PORTAL] = event_object(d, ev, EVENT_ID_TGROUP, portal, unit, 0);
 
-    for (id = SOUL_ID; id <= HOST_ID; id++)
+    index[SOUL] = event_object(d, ev, EVENT_ID_INSTANCE, 0, unit, SOUL_ID);
+
+    for (id = FLASH_ID; id <= HOST_ID; id++)
     {
-        index[prop[id - SOUL_ID]] = event_object(d, ev, EVENT_ID_INSTANCE, 0, unit, id);
+        index[prop[id - FLASH_ID]] = event_object(d, ev, EVENT_ID_INSTANCE, 0, unit, id);
     }
 
     index[SOUNDS] = event_object(d, ev, EVENT_ID_INSTANCE, 0, unit, SOUND_ID);
