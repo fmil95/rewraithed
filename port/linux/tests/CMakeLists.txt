@@ -65,6 +65,10 @@ if(TARGET rewraithed-jly14)
         game_regression(kain2_chrono_${variant} ${game_target}
             "${PORT_DIR}/tests/kain2/kain2_chrono.c" "uncut_kain2;uncut_forges;EVENT;LOAD3D;RESOLVE;SPLINE")
         target_include_directories(test_kain2_chrono_${variant} PRIVATE "${PORT_DIR}/src")
+        game_regression(debug_menu_${variant} ${game_target}
+            "${PORT_DIR}/tests/debug_menu/debug_menu.c" "DEBUG")
+        # the menus name functions of other modules, which the test does not call
+        target_link_options(test_debug_menu_${variant} PRIVATE -Wl,--unresolved-symbols=ignore-all)
         game_regression(arithmetic_${variant} ${game_target} native/arithmetic.c "SOUL"
             "${LINUX_DIR}/src/startup.c")
         game_regression(audio_sequencer_${variant} ${game_target} native/audio_arithmetic.c
