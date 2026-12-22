@@ -963,6 +963,12 @@ game_fixup(Game/MONSTER/MONSTER.c
     FIND    "    reanimate = 0;\n"
     REPLACE "    reanimate = 0;\n\n    {\n        extern void port_uncut_spirit_body_cleanup(Instance *instance);\n        port_uncut_spirit_body_cleanup(instance);\n    }\n")
 
+# The debug menu writes a 0 after each row that it draws. The port's lines are
+# constants, and Linux does not let the game write to them. The last row has its 0.
+game_fixup(Game/DEBUG.c
+    FIND    "eol[0] = 0;"
+    REPLACE "if (c != 0)\n        {\n            eol[0] = 0;\n        }")
+
 # -uncut: the debug menu's Cut Content page (port/src/uncut_content.c). A
 # spare line after the main debug menu's end; with -uncut it becomes the
 # menu's last line.
