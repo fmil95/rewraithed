@@ -14,6 +14,7 @@
 #include "Game/LOAD3D.h"
 #include "port/cd_drive.h"
 #include "uncut_forges.h"
+#include "uncut_kain2.h"
 #include "uncut_spirit_cast.h"
 
 #include <stdio.h>
@@ -1005,6 +1006,40 @@ static void add_uncut_huba16(void)
     printf("[rewraithed] -uncut: huba16's %s\n", report);
 }
 
+/* -uncut: the game continues after the second Kain fight (uncut_kain2.c).
+ * The builder makes chrono1 with its sounds, chrono18 and under1 from the
+ * disc's files, and they come before a mods folder's, as huba16. Earlier
+ * areas have their own units, so the builder does not run with them. */
+static void kain2_add(void *ctx, const char *path, const unsigned char *data, long size)
+{
+    (void)ctx;
+    add_mod_data(path, data, size, "-uncut's second Kain fight");
+}
+
+static void add_uncut_kain2(void)
+{
+    const char *earlier = port_arg("-earlierareas");
+    char report[256];
+
+    if (earlier == NULL)
+    {
+        earlier = port_settings.earlierAreas;
+    }
+
+    if (!port_has_flag("-uncut") || ((earlier != NULL) && (earlier[0] != '\0')))
+    {
+        return;
+    }
+
+    if (!uncut_kain2(fire_forge_read, kain2_add, NULL, report, sizeof(report)))
+    {
+        printf("[rewraithed] -uncut: the second Kain fight ends the game: %s\n", report);
+        return;
+    }
+
+    printf("[rewraithed] -uncut: after the second Kain fight, %s\n", report);
+}
+
 /* -uncut: Raziel's Spirit Glyph cast as one more keylist of the disc's
  * raziel.drm (uncut_spirit_cast.c), from the April disc in the proto
  * folder. A raziel.drm in the mods folder comes first. Without the keylist,
@@ -1214,6 +1249,7 @@ void LOAD_InitCdLoader(char *bigFileName, char *voiceFileName)
         add_uncut_fire_forge();
         add_uncut_sunlight_forge();
         add_uncut_huba16();
+        add_uncut_kain2();
         add_uncut_lost_files();
         add_earlier_areas();
         add_uncut_lost_units();

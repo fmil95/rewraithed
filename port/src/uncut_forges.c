@@ -55,7 +55,6 @@
 #define CRM_SIZE        (CRM_HEADER + BLOCK_W * BLOCK_H * 2)
 
 #define PORTAL_SIZE     0x5C
-#define INTRO_SIZE      0x4C
 #define TREE_SIZE       0x24
 #define NODE_SIZE       0x2C
 #define LEAF_SIZE       0x30
@@ -71,21 +70,12 @@ static const int signal_length[27] = { 1, 1, 1, 1, 1, 1, 2, 1, 1, 1, 1, 1, 1, 2,
 
 /* --- the memory image --- */
 
-typedef struct
-{
-    unsigned char *body;
-    long size;
-    long *relocs;       /* sorted body offsets of the pointers */
-    long count;
-    int bad;
-} Drm;
-
 static long le32(const unsigned char *p)
 {
     return (long)((unsigned long)p[0] | ((unsigned long)p[1] << 8) | ((unsigned long)p[2] << 16) | ((unsigned long)p[3] << 24));
 }
 
-static long g32(Drm *d, long off)
+long g32(Drm *d, long off)
 {
     if ((off < 0) || (off + 4 > d->size))
     {
@@ -96,7 +86,7 @@ static long g32(Drm *d, long off)
     return le32(d->body + off);
 }
 
-static void p32(Drm *d, long off, long v)
+void p32(Drm *d, long off, long v)
 {
     if ((off < 0) || (off + 4 > d->size))
     {
@@ -110,7 +100,7 @@ static void p32(Drm *d, long off, long v)
     d->body[off + 3] = (unsigned char)(v >> 24);
 }
 
-static int g16(Drm *d, long off)
+int g16(Drm *d, long off)
 {
     if ((off < 0) || (off + 2 > d->size))
     {
@@ -121,7 +111,7 @@ static int g16(Drm *d, long off)
     return (short)(d->body[off] | (d->body[off + 1] << 8));
 }
 
-static void p16(Drm *d, long off, int v)
+void p16(Drm *d, long off, int v)
 {
     if ((off < 0) || (off + 2 > d->size))
     {
@@ -147,12 +137,12 @@ static int is_reloc(Drm *d, long off)
 }
 
 /* a pointer, or 0 where the word isn't one */
-static long ptr(Drm *d, long off)
+long ptr(Drm *d, long off)
 {
     return is_reloc(d, off) ? g32(d, off) : 0;
 }
 
-static int drm_load(Drm *d, const unsigned char *data, long size)
+int drm_load(Drm *d, const unsigned char *data, long size)
 {
     long num, header, i;
 
@@ -200,14 +190,14 @@ static int drm_load(Drm *d, const unsigned char *data, long size)
     return 1;
 }
 
-static void drm_free(Drm *d)
+void drm_free(Drm *d)
 {
     free(d->body);
     free(d->relocs);
     memset(d, 0, sizeof(*d));
 }
 
-static unsigned char *drm_save(Drm *d, long *outSize)
+unsigned char *drm_save(Drm *d, long *outSize)
 {
     long words = ((d->count + 512) / 512) * 512;
     long total = words * 4 + d->size;
@@ -240,7 +230,7 @@ static unsigned char *drm_save(Drm *d, long *outSize)
     return out;
 }
 
-static void add_reloc(Drm *d, long off)
+void add_reloc(Drm *d, long off)
 {
     long *grown;
 
@@ -318,7 +308,7 @@ static void grow(Drm *d, long start, long oldBytes, long newBytes)
 }
 
 /* `n` zero bytes at the end of the body, 4-byte aligned: their offset */
-static long append(Drm *d, long n)
+long append(Drm *d, long n)
 {
     long at = align4(d->size);
     unsigned char *grown = (unsigned char *)realloc(d->body, at + align4(n) + 4);
@@ -380,7 +370,7 @@ static long move_to_end(Drm *d, long field, long oldBytes, long newBytes)
 #define T_SIGNALS       0x50
 
 /* LOAD_HashUnit */
-static long hash_unit(const char *name)
+long hash_unit(const char *name)
 {
     int last = 0, hash = 0, num = 0, flag = 0;
     const char *c;
@@ -2886,7 +2876,7 @@ static const unsigned char huba16_healthu[INTRO_SIZE] =
 
 /* the intro list grown by `more` at the body's end: its new place (the old
  * one's pointers and the pointers into it follow) */
-static long grow_intros(Drm *d, int more)
+long grow_intros(Drm *d, int more)
 {
     long t = T(d), list = ptr(d, t + 0x0C), count = g32(d, t + 0x08), at, i, bytes = count * INTRO_SIZE;
 
@@ -2927,6 +2917,35 @@ static long grow_intros(Drm *d, int more)
     }
 
     return at;
+}
+
+/* `name` joins the object list (16-byte names, then 255): a longer copy at
+ * the body's end */
+void add_object_name(Drm *d, const char *name)
+{
+    long names = ptr(d, 0x8C), end, newNames;
+
+    if (names == 0)
+    {
+        d->bad = 1;
+        return;
+    }
+
+    for (end = names; (end + 16 <= d->size) && (d->body[end] != 255); end += 16)
+    {
+    }
+
+    newNames = append(d, end - names + 16 + 4);
+
+    if (d->bad)
+    {
+        return;
+    }
+
+    memcpy(d->body + newNames, d->body + names, (size_t)(end - names));
+    strncpy((char *)d->body + newNames + (end - names), name, 15);
+    d->body[newNames + (end - names) + 16] = 255;
+    p32(d, 0x8C, newNames);
 }
 
 /* `n` bytes of `s` at `from` copied to the end of `d`: their offset */
@@ -3221,7 +3240,7 @@ static int huba16_scene(Drm *d, Drm *s, long upgrade)
 int uncut_huba16(UncutReadFile read, UncutAddFile add, void *ctx, char *report, size_t reportSize)
 {
     unsigned char *hd = NULL, *sd = NULL, *out = NULL;
-    long hds, sds, outSize = 0, intros, count, names, end, newNames, i, upgrade = -1;
+    long hds, sds, outSize = 0, intros, count, i, upgrade = -1;
     Drm d, s;
     int ok = 0, number;
 
@@ -3252,32 +3271,20 @@ int uncut_huba16(UncutReadFile read, UncutAddFile add, void *ctx, char *report, 
 
     /* not the disc's huba16, or its EAGGOTS has data, a spline or a signal */
     if ((upgrade < 0) || g32(&d, upgrade + 0x30) || g32(&d, upgrade + 0x38) || g32(&d, upgrade + 0x3C) ||
-        ((names = ptr(&d, 0x8C)) == 0))
+        (ptr(&d, 0x8C) == 0))
     {
         snprintf(report, reportSize, "%s isn't the disc's", HUBA16);
         goto done;
     }
 
     memcpy(d.body + upgrade, huba16_healthu, INTRO_SIZE);
-
-    /* the object list (16-byte names, then 255), a longer copy at the end
-     * with healthu */
-    for (end = names; (end + 16 <= d.size) && (d.body[end] != 255); end += 16)
-    {
-    }
-
-    newNames = append(&d, end - names + 16 + 4);
+    add_object_name(&d, "healthu");
 
     if (d.bad)
     {
         snprintf(report, reportSize, "no memory");
         goto done;
     }
-
-    memcpy(d.body + newNames, d.body + names, (size_t)(end - names));
-    memcpy(d.body + newNames + (end - names), "healthu", 8);
-    d.body[newNames + (end - names) + 16] = 255;
-    p32(&d, 0x8C, newNames);
 
     /* the upgrade's intro, found again: the scene moves the intro list */
     if ((number = huba16_scene(&d, &s, upgrade)) == 0)
