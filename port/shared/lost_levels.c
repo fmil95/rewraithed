@@ -27,7 +27,7 @@
 #include "lost_levels.h"
 
 #define INDEX_NAME      "index.txt"
-#define INDEX_VERSION   21      /* 2: the Undercity's warp gate room, 3: its pads, 6: the Water Forge (-uncut), 7: its unit ID, 8: objects drawing from their unit's textures, 9: the forge's script objects' unit, 10: its music and trigger, 11: aluka14's music part, 12: its trigger's ability bit, 13: Raziel's light there, 14: aluka47's music part, voice 395, 15: the forge's health recharger and portal, 16: in its object list, 17: new intros' UniqueIDs from NEW_UNIQUE_ID, 18: the Sunlight Forge's textures in conecte1's block (-uncut), 19: its light, music, recharger and portal, 20: its voice and condition, the recharger off the step, 21: its scene's camera */
+#define INDEX_VERSION   22      /* 2: the Undercity's warp gate room, 3: its pads, 6: the Water Forge (-uncut), 7: its unit ID, 8: objects drawing from their unit's textures, 9: the forge's script objects' unit, 10: its music and trigger, 11: aluka14's music part, 12: its trigger's ability bit, 13: Raziel's light there, 14: aluka47's music part, voice 395, 15: the forge's health recharger and portal, 16: in its object list, 17: new intros' UniqueIDs from NEW_UNIQUE_ID, 18: the Sunlight Forge's textures in conecte1's block (-uncut), 19: its light, music, recharger and portal, 20: its voice and condition, the recharger off the step, 21: its scene's camera, 22: the Retreat's warp gate room, the gate rooms' stones and what is next to them */
 
 /* UniqueIDs are the whole game's: a script finds an instance by it in every
  * loaded unit, so an intro this conversion adds takes one no unit uses. The
@@ -1741,26 +1741,28 @@ static const unsigned char crm_header[36] = {
     0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00,
 };
 
-/* --- the Undercity's warp gate room (undrct23) ---
+/* --- the warp gate rooms of the Undercity (undrct23) and the Retreat (retreat9) ---
  * The game draws a warp gate's destination room with the textures of the
  * room it is in: every gate room of the disc has the same block where any of
  * them points (one atlas with the gate room's textures and every gate's
- * emblem), and the destination's own .crm is never loaded. So undrct23 points
+ * emblem), and the destination's own .crm is never loaded. So each points
  * its textures into that atlas (the Remaster's are the same pictures), and
  * its block holds the whole atlas, for the other gates seen from it. Its
  * emblem, the one texture the atlas lacks, goes where no gate room of the
- * disc nor any unit next to one has textures: index.txt lists those places
- * ("gate_vram x y w h", in the block) and the game copies them from
- * undrct23's .crm when another gate shows the Undercity (warpgate_hooks.c).
- * Without the retail disc none of this is done: the gate works, but the
- * Undercity looks wrong through the other gates. */
+ * disc nor any unit next to one has textures, nor the other one: index.txt
+ * lists those places ("gate_vram x y w h", in the block, undrct23's first)
+ * and the game copies them from the room's .crm when another gate shows it
+ * (warpgate_hooks.c). Without the retail disc none of this is done: the
+ * gates work, but the two rooms look wrong through the other gates. */
 
 #include "proto_disc.h"
 
-#define GATE_UNIT       "undrct23"
 #define GATE_TOLERANCE  6       /* of 31, per channel */
 #define MAX_GATE_TILES  256
-#define MAX_GATE_RECTS  8
+#define MAX_GATE_RECTS  12
+
+/* the rooms, and their far pads' UniqueIDs (fix_gate_pad) */
+static const struct { const char *unit; uint32_t padID; } cut_gates[] = { { "undrct23", NEW_UNIQUE_ID }, { "retreat9", 6512 } };
 
 static const char *const gate_rooms[] = {
     "under3", "clfpil3", "huba8", "out10", "city6", "cathy58", "cathy62",
@@ -2109,12 +2111,18 @@ static int near_colour(uint16_t a, uint16_t b)
     return 1;
 }
 
-/* where the atlas has the picture `img` (w x h): its tile and offset */
+static int colour_distance(uint16_t a, uint16_t b)
+{
+    return abs((a & 31) - (b & 31)) + abs(((a >> 5) & 31) - ((b >> 5) & 31)) + abs(((a >> 10) & 31) - ((b >> 10) & 31));
+}
+
+/* where the atlas has the picture `img` (w x h): its tile and offset, the
+ * closest of those near it (the dark stones are all near each other) */
 static int find_in_atlas(const GateAtlas *a, const uint16_t *img, int w, int h, int *tileOut, int *oxOut, int *oyOut)
 {
     int samples[25][2];
     int s, t;
-    long bestScore = -1;
+    long best = -1;
 
     for (s = 0; s < 25; s++)
     {
@@ -2136,7 +2144,7 @@ static int find_in_atlas(const GateAtlas *a, const uint16_t *img, int w, int h, 
         {
             for (ox = 0; ox + w <= tile->w; ox++)
             {
-                long score = 0;
+                long score = 0, distance = 0;
                 int x, y;
 
                 for (s = 0; s < 25; s++)
@@ -2157,12 +2165,13 @@ static int find_in_atlas(const GateAtlas *a, const uint16_t *img, int w, int h, 
                     for (x = 0; x < w; x++)
                     {
                         score += near_colour(img[y * w + x], tile->img[(oy + y) * tile->w + ox + x]);
+                        distance += colour_distance(img[y * w + x], tile->img[(oy + y) * tile->w + ox + x]);
                     }
                 }
 
-                if ((score * 100 >= (long)w * h * 97) && (score > bestScore))
+                if ((score * 100 >= (long)w * h * 97) && ((best < 0) || (distance < best)))
                 {
-                    bestScore = score;
+                    best = distance;
                     *tileOut = t;
                     *oxOut = ox;
                     *oyOut = oy;
@@ -2171,7 +2180,7 @@ static int find_in_atlas(const GateAtlas *a, const uint16_t *img, int w, int h, 
         }
     }
 
-    return bestScore >= 0;
+    return best >= 0;
 }
 
 /* a free place in the atlas's block for w x h words (within one 64-word
@@ -2243,12 +2252,12 @@ static void take_preset(Group *g, int unit, int x, int y, int w, int h)
 
 /* The gate's pads: Raziel uses a gate from a pad ("warpg", within 256 of it,
  * RAZIEL/SENSES.c). The disc's gate rooms have one on each circle, either
- * side of the gate; undrct23 has one in the middle of the gate, which he
+ * side of the gate; these have one in the middle of the gate, which he
  * can't stand near enough, so the gate lights up but can't be used. Its pad
  * goes to the near circle and a copy, turned round, to the far one, as the
  * disc's two. The intro list moves to the end of the file to take the copy;
  * the pointers in it (campaths' data) move with it, in the relocations. */
-static void fix_gate_pad(Unit *u)
+static void fix_gate_pad(Unit *u, uint32_t padID)
 {
     unsigned char *t = u->data + u->body + u->terrain;
     int count = (int)le32(t + 8);
@@ -2310,8 +2319,8 @@ static void fix_gate_pad(Unit *u)
     memcpy(copy, pad, 0x4C);
     copy[16] = 2;                                   /* intronum, as the disc's far pad's other */
     copy[17] = copy[18] = copy[19] = 0;
-    copy[20] = (unsigned char)NEW_UNIQUE_ID;        /* UniqueID */
-    copy[21] = (unsigned char)(NEW_UNIQUE_ID >> 8);
+    copy[20] = (unsigned char)padID;                /* UniqueID */
+    copy[21] = (unsigned char)(padID >> 8);
     copy[22] = copy[23] = 0;
     copy[28] = (unsigned char)(short)-2048;         /* rotation z: turned round */
     copy[29] = (unsigned char)((unsigned short)(short)-2048 >> 8);
@@ -2353,27 +2362,23 @@ static void fix_gate_pad(Unit *u)
     u->size = newSize;
 }
 
-/* undrct23's entries pointed into the atlas (done), its block started
+/* The gate room's entries pointed into the atlas (done), its block started
  * (g->gateImage, with the places taken in g->preset); 0 if it can't be */
 static int prepare_gate(Group *g)
 {
     GateAtlas *a = gate_atlas;
     Unit *u = NULL;
-    int gu, i, k;
+    int gu = -1, i, k;
     int *group;
 
-    for (gu = 0; gu < g->unitCount; gu++)
+    for (i = 0; i < g->unitCount * 2; i++)
     {
-        if (strcmp(g->units[gu].name, GATE_UNIT) == 0)
+        if (strcmp(g->units[i / 2].name, cut_gates[i % 2].unit) == 0)
         {
+            gu = i / 2;
             u = &g->units[gu];
-            break;
+            fix_gate_pad(u, cut_gates[i % 2].padID);
         }
-    }
-
-    if (u != NULL)
-    {
-        fix_gate_pad(u);
     }
 
     if ((u == NULL) || (a == NULL))
@@ -2394,6 +2399,12 @@ static int prepare_gate(Group *g)
             g->gateImage[i] = a->vram[i];
             take_preset(g, gu, i % BLOCK_W, i / BLOCK_W, 1, 1);
         }
+    }
+
+    /* the other room's emblem, shown through this one's gate */
+    for (i = 0; i < a->rectCount; i++)
+    {
+        take_preset(g, gu, a->rects[i][0], a->rects[i][1], a->rects[i][2], a->rects[i][3]);
     }
 
     for (i = 0; i < u->entryCount; i++)
@@ -2442,7 +2453,7 @@ static int prepare_gate(Group *g)
 
         if (px == NULL)
         {
-            snprintf(g->error, sizeof(g->error), "%s: texture page %d is missing", GATE_UNIT, e->page);
+            snprintf(g->error, sizeof(g->error), "%s: texture page %d is missing", u->name, e->page);
             free(group);
             return 0;
         }
@@ -2507,7 +2518,7 @@ static int prepare_gate(Group *g)
 
             if (!atlas_place(a, pw, h, 1, 4, &x, &yAt) || !atlas_place(a, 16, 1, 0, 16, &cx, &cy))
             {
-                snprintf(g->error, sizeof(g->error), "%s: no room for its emblem", GATE_UNIT);
+                snprintf(g->error, sizeof(g->error), "%s: no room for its emblem", u->name);
                 free(r.colours);
                 free(img);
                 free(group);
@@ -3743,6 +3754,16 @@ static int convert_group(Group *g, const char *lost, int *reducedOut)
         return 0;
     }
 
+    /* The gate rooms' textures leave no row for a table of 256 colours, so
+     * what a gate's doorway shows gets 16 */
+    for (i = 0; (g->gateUnit >= 0) && (i < g->regionCount); i++)
+    {
+        while ((g->regions[i]->mode > 0) && (g->regions[i]->users & g->units[g->gateUnit].neighbours))
+        {
+            reduce(g->regions[i]);
+        }
+    }
+
     g->occupied = calloc((size_t)g->unitCount, sizeof(*g->occupied));
 
     /* first without trying: each unit's own textures down to 70% of its
@@ -3839,6 +3860,12 @@ static int convert_group(Group *g, const char *lost, int *reducedOut)
     }
 
     *reducedOut = reduced;
+
+    /* the next gate room's emblem goes where this one has nothing */
+    for (i = 0; (gate_atlas != NULL) && (g->gateUnit >= 0) && (i < BLOCK_W * BLOCK_H); i++)
+    {
+        gate_atlas->busy[i] |= (g->occupied[g->gateUnit][i / BLOCK_W][(i % BLOCK_W) / 64] >> (i % 64)) & 1;
+    }
 
     /* each unit's block and entries */
     {
@@ -4488,7 +4515,7 @@ int lost_levels_extract(const char *remaster, LostLevelsProgress progress, void 
 
             fprintf(index, "objects %d\nversion %d\n", objects, INDEX_VERSION);
 
-            /* the Undercity's emblem, for the other warp gates */
+            /* the two rooms' emblems, for the other warp gates */
             for (r = 0; (gate_atlas != NULL) && (r < gate_atlas->rectCount); r++)
             {
                 fprintf(index, "gate_vram %d %d %d %d\n", gate_atlas->rects[r][0], gate_atlas->rects[r][1],

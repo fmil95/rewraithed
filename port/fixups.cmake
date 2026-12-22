@@ -1372,41 +1372,42 @@ psycross_fixup(psx/LIBGTE.C
     FIND    "	gte_MulMatrix0(m0, m1, &tmp);\n\n	*m1 = tmp;\n"
     REPLACE "	gte_MulMatrix0(m0, m1, &tmp);\n\n	{ int i; for (i = 0; i < 9; i++) (&m1->m[0][0])[i] = (&tmp.m[0][0])[i]; }\n")
 
-# -uncut: the Undercity's warp gate (undrct23, a Lost Level: the launcher's
-# Load Lost Levels converts it) as a destination, after the Human Citadel's.
-# The table gets it as a 15th room (no save keeps an index), the gates step
-# through the rooms in port_warp_step's order (warpgate_hooks.c), and a gate
-# in a room the table lacks no longer loops forever looking for it. The
-# header still declares the 14-room table: the files that use it get the
-# 15-room one through a define.
+# -uncut: the warp gates of the Undercity (undrct23) and Kain's Retreat
+# (retreat9), Lost Levels (the launcher's Load Lost Levels converts them), as
+# the last destinations, after the Chronoplast's as in the story. The table
+# gets them as a 15th and 16th room (no save keeps an index),
+# port_warp_count (warpgate_hooks.c) says if they count, and a gate in a
+# room the table lacks no longer loops forever looking for it. The header
+# still declares the 14-room table: the files that use it get the 16-room
+# one through a define.
 game_fixup(Game/STREAM.c
     FIND    "WarpRoom WarpRoomArray[14] = {"
-    REPLACE "long port_warp_count(void);\nlong port_warp_step(long n, int dir);\n#define WarpRoomArray port_warp_rooms\nWarpRoom port_warp_rooms[15] = {")
+    REPLACE "long port_warp_count(void);\n#define WarpRoomArray port_warp_rooms\nWarpRoom port_warp_rooms[16] = {")
 game_fixup(Game/STREAM.c
     FIND    "    {\"chrono17\", NULL},\n};"
-    REPLACE "    {\"chrono17\", NULL},\n    {\"undrct23\", NULL},\n};")
+    REPLACE "    {\"chrono17\", NULL},\n    {\"undrct23\", NULL},\n    {\"retreat9\", NULL},\n};")
 game_fixup(Game/STREAM.c
     FIND    "    for (i = 0; i < 14; i++)\n    {\n        if (strcmpi(WarpRoomArray[i].name, name) == 0)"
     REPLACE "    for (i = 0; i < port_warp_count(); i++)\n    {\n        if (strcmpi(WarpRoomArray[i].name, name) == 0)")
 game_fixup(Game/STREAM.c
     FIND    "    for (n = 13; n >= 0; n--)\n    {\n        WarpRoomArray[n].streamUnit = NULL;"
-    REPLACE "    for (n = 14; n >= 0; n--)\n    {\n        WarpRoomArray[n].streamUnit = NULL;")
+    REPLACE "    for (n = 15; n >= 0; n--)\n    {\n        WarpRoomArray[n].streamUnit = NULL;")
 game_fixup(Game/STREAM.c
     FIND    "CurrentWarpNumber = (CurrentWarpNumber + 1) % 14;"
-    REPLACE "CurrentWarpNumber = port_warp_step(CurrentWarpNumber, 1);")
+    REPLACE "CurrentWarpNumber = (CurrentWarpNumber + 1) % port_warp_count();")
 game_fixup(Game/STREAM.c
-    FIND    "CurrentWarpNumber--;"
-    REPLACE "CurrentWarpNumber = port_warp_step(CurrentWarpNumber, -1);")
+    FIND    "CurrentWarpNumber = 13;"
+    REPLACE "CurrentWarpNumber = port_warp_count() - 1;")
 # the room the gate is in, if the table lacks it: none to come back to
 game_fixup(Game/STREAM.c
     FIND    "            while (strcmpi(gameTrackerX.baseAreaName, WarpRoomArray[CurrentWarpNumber].name) != 0)\n            {"
     REPLACE "            while ((WARPGATE_GetWarpRoomIndex(gameTrackerX.baseAreaName) >= 0) && (strcmpi(gameTrackerX.baseAreaName, WarpRoomArray[CurrentWarpNumber].name) != 0))\n            {")
 game_fixup(Game/COLLIDE.c
     FIND    "StreamUnit *COLLIDE_CameraWithStreamSignals(Camera *camera)\n"
-    REPLACE "extern WarpRoom port_warp_rooms[15];\n#define WarpRoomArray port_warp_rooms\n\nStreamUnit *COLLIDE_CameraWithStreamSignals(Camera *camera)\n")
+    REPLACE "extern WarpRoom port_warp_rooms[16];\n#define WarpRoomArray port_warp_rooms\n\nStreamUnit *COLLIDE_CameraWithStreamSignals(Camera *camera)\n")
 game_fixup(Game/SIGNAL.c
     FIND    "long SIGNAL_HandleStreamLevel(Instance *instance, Signal *signal)\n"
-    REPLACE "extern WarpRoom port_warp_rooms[15];\n#define WarpRoomArray port_warp_rooms\n\nlong SIGNAL_HandleStreamLevel(Instance *instance, Signal *signal)\n")
+    REPLACE "extern WarpRoom port_warp_rooms[16];\n#define WarpRoomArray port_warp_rooms\n\nlong SIGNAL_HandleStreamLevel(Instance *instance, Signal *signal)\n")
 # The camera crossing a warp gate whose destination isn't loaded (left
 # active after leaving the room and coming back; the Lost Levels' Undercity
 # gate stands where the camera can cross it): as an inactive gate, not a

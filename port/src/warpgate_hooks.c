@@ -43,7 +43,7 @@ static long saved[MAX_COVERS][3];
 static int coverCount;
 
 /* before the frame is drawn */
-static void undercity_emblem(void);
+static void cut_gate_emblems(void);
 
 void port_warpgate_push_covers(void)
 {
@@ -52,7 +52,7 @@ void port_warpgate_push_covers(void)
 
     coverCount = 0;
 
-    undercity_emblem();
+    cut_gate_emblems();
 
     if ((warpFace == NULL) || (gameTrackerX.instanceList == NULL))
     {
@@ -110,73 +110,45 @@ void port_warpgate_restore_covers(void)
     coverCount = 0;
 }
 
-/* --- -uncut: the Undercity's warp gate (port/fixups.cmake) ---
- * undrct23, a Lost Level, is the table's 15th room: with -uncut, and the
- * Lost Levels converted (the launcher's Load Lost Levels), the gates step
- * to it after the Human Citadel's (city6). */
+/* --- -uncut: the warp gates of the Undercity and Kain's Retreat (port/fixups.cmake) ---
+ * undrct23 and retreat9, Lost Levels, are the table's last two rooms: with
+ * -uncut, and the Lost Levels converted (the launcher's Load Lost Levels),
+ * the gates step to them after the Chronoplast's (chrono17). */
 int port_has_flag(const char *name);
 int port_mod_has_file(const char *game_path);   /* mod_files.c */
 
-#define WARP_ROOMS          14
-#define WARP_UNDERCITY      14      /* undrct23 */
-
-static int undercity_gate(void)
-{
-    return port_has_flag("-uncut") && port_mod_has_file("\\kain2\\area\\undrct\\bin\\undrct23.drm");
-}
+#define WARP_ROOMS          14      /* the disc's */
 
 long port_warp_count(void)
 {
-    return undercity_gate() ? (WARP_ROOMS + 1) : WARP_ROOMS;
+    return (port_has_flag("-uncut") && port_mod_has_file("\\kain2\\area\\retreat\\bin\\retreat9.drm")) ? (WARP_ROOMS + 2) : WARP_ROOMS;
 }
 
-/* the room after (dir 1) or before (dir -1) room n */
-long port_warp_step(long n, int dir)
-{
-    static const long order[WARP_ROOMS + 1] = { 0, 1, 2, 3, 4, WARP_UNDERCITY, 5, 6, 7, 8, 9, 10, 11, 12, 13 };
-    long count = port_warp_count();
-    long at;
-
-    if (count == WARP_ROOMS)
-    {
-        return (((n < 0) || (n >= WARP_ROOMS)) ? 0 : ((n + dir + WARP_ROOMS) % WARP_ROOMS));
-    }
-
-    for (at = 0; at < count; at++)
-    {
-        if (order[at] == n)
-        {
-            return order[(at + dir + count) % count];
-        }
-    }
-
-    return 0;
-}
-
-/* The Undercity seen through another gate: the game draws a destination
+/* The two rooms seen through another gate: the game draws a destination
  * with the textures of the room it is in, and every gate room of the disc
- * has the gate rooms' textures in the same places, but not the Undercity's
- * emblem. The launcher's converter put it where no gate room nor a unit next
- * to one has textures, listed in lost\index.txt ("gate_vram x y w h" in the
- * area's block, which starts at x 512): copied there from undrct23's .crm
- * while it is the destination (port/shared/lost_levels.c). */
+ * has the gate rooms' textures in the same places, but not the two emblems.
+ * The launcher's converter put them where no gate room nor a unit next to
+ * one has textures, listed in lost\index.txt ("gate_vram x y w h" in the
+ * area's block, which starts at x 512, undrct23's first): copied there from
+ * the room's .crm while it is loaded (port/shared/lost_levels.c). */
 #include "lost_levels.h"
 
-extern WarpRoom port_warp_rooms[15];
+extern WarpRoom port_warp_rooms[16];
 extern WarpGateLoadInformation WarpGateLoadInfo;
 extern long CurrentWarpNumber;
 extern STracker StreamTracker;
 long WARPGATE_GetWarpRoomIndex(char *name);
 int port_LoadImage(RECT16 *rect, u_long *p);   /* gpu_hooks.c */
 
-#define MAX_EMBLEM_RECTS 8
+#define EMBLEM_RECTS     6      /* a room's */
+#define MAX_EMBLEM_RECTS (2 * EMBLEM_RECTS)
 
 static int emblem_read;             /* 1 read, -1 none */
 static int emblem_rects[MAX_EMBLEM_RECTS][4];
 static uint16_t *emblem_words[MAX_EMBLEM_RECTS];
 static int emblem_count;
 
-static void read_emblem(void)
+static void read_emblems(void)
 {
     char folder[260];
     char path[300];
@@ -205,18 +177,19 @@ static void read_emblem(void)
         fclose(f);
     }
 
-    snprintf(path, sizeof(path), "%s\\kain2\\area\\undrct\\bin\\undrct23.crm", folder);
-    f = (emblem_count > 0) ? fopen(path, "rb") : NULL;
-
-    if (f == NULL)
-    {
-        return;
-    }
-
     for (i = 0; i < emblem_count; i++)
     {
+        const char *room = port_warp_rooms[WARP_ROOMS + i / EMBLEM_RECTS].name;
         int *r = emblem_rects[i];
         int y;
+
+        snprintf(path, sizeof(path), "%s\\kain2\\area\\%.*s\\bin\\%s.crm", folder, (int)strcspn(room, "0123456789"), room, room);
+        f = fopen(path, "rb");
+
+        if (f == NULL)
+        {
+            return;
+        }
 
         emblem_words[i] = (uint16_t *)malloc((size_t)r[2] * r[3] * 2);
 
@@ -230,43 +203,45 @@ static void read_emblem(void)
                 return;
             }
         }
+
+        fclose(f);
     }
 
-    fclose(f);
     emblem_read = 1;
 }
 
-static void undercity_emblem(void)
+static void cut_gate_emblems(void)
 {
-    /* The Undercity's gate room shown from one of the disc's: through the
-     * gate (the destination chosen, or the room just left, still loaded),
-     * drawn with the disc room's textures, which have all but its emblem */
+    /* The two rooms shown from another gate room: through the gate (the
+     * destination chosen, or the room just left, still loaded), drawn with
+     * that room's textures, which have all but their emblems */
     static uint16_t there[64 * 256];
-    long base = WARPGATE_GetWarpRoomIndex(gameTrackerX.baseAreaName);
-    int loaded = 0;
+    int loaded[2] = { 0, 0 };
     int i;
 
-    if ((base < 0) || (base > 13))
+    if (WARPGATE_GetWarpRoomIndex(gameTrackerX.baseAreaName) < 0)
     {
         return;
     }
 
     for (i = 0; i < 16; i++)
     {
-        if ((StreamTracker.StreamList[i].used == 2) && (strcmpi(StreamTracker.StreamList[i].baseAreaName, "undrct23") == 0))
+        long room = WARPGATE_GetWarpRoomIndex(StreamTracker.StreamList[i].baseAreaName) - WARP_ROOMS;
+
+        if ((StreamTracker.StreamList[i].used == 2) && (room >= 0))
         {
-            loaded = 1;
+            loaded[room] = 1;
         }
     }
 
-    if (loaded == 0)
+    if ((loaded[0] == 0) && (loaded[1] == 0))
     {
         return;
     }
 
     if (emblem_read == 0)
     {
-        read_emblem();
+        read_emblems();
     }
 
     /* again whenever it isn't there: the room's own .crm, loaded after the
@@ -280,7 +255,7 @@ static void undercity_emblem(void)
         r.w = (short)emblem_rects[i][2];
         r.h = (short)emblem_rects[i][3];
 
-        if ((size_t)r.w * r.h > sizeof(there) / 2)
+        if ((loaded[i / EMBLEM_RECTS] == 0) || ((size_t)r.w * r.h > sizeof(there) / 2))
         {
             continue;
         }
