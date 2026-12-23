@@ -74,6 +74,13 @@ static int sunlightGiven;       /* the Sunlight Reaver was picked for its abilit
 
 extern STracker StreamTracker;
 
+extern long debugGameTime;      /* DEBUG.c */
+
+static void set_game_time(long *time)
+{
+    GAMELOOP_SetGameTime(*time);
+}
+
 DebugMenuLine port_cutContentMenu[] = {
     {DEBUG_LINE_TYPE_MENU, 0, 0, "MAIN MENU...", (long *)standardMenu, 0},
     {DEBUG_LINE_TYPE_BIT, 0, 0, "Possession", &cutToggles, CUT_POSSESSION},
@@ -83,6 +90,8 @@ DebugMenuLine port_cutContentMenu[] = {
     {DEBUG_LINE_TYPE_BIT, 0, 0, "Stone Reaver", &cutReavers, 1 << 5},
     {DEBUG_LINE_TYPE_BIT, 0, 0, "Spirit Reaver", &cutReavers, 1 << 7},
     {DEBUG_LINE_TYPE_BIT, 0, 0, "Sound Reaver", &cutReavers, 1 << 8},
+    {DEBUG_LINE_TYPE_BIT, 0, 0, "Show Time Of Day", &gameTrackerX.debugFlags2, 0x10000},
+    {DEBUG_LINE_TYPE_LONG, 0, 2359, "Time Of Day", &debugGameTime, (intptr_t)set_game_time},
     {DEBUG_LINE_TYPE_ENDLIST, 0, 0, "", &gameTrackerX.debugFlags, 0},
 };
 

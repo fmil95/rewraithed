@@ -71,6 +71,11 @@ if(TARGET rewraithed-jly14)
         # SOUND.c names functions of other modules, which the test does not call
         target_link_options(test_lost_music_${variant} PRIVATE -Wl,--unresolved-symbols=ignore-all
             -Wl,--wrap=LOAD_DoesFileExist)
+        game_regression(daylight_${variant} ${game_target}
+            "${PORT_DIR}/tests/daylight/daylight.c" "uncut_daylight;GAMELOOP;STREAM;MONLIB;RAZIEL;RAZLIB;SOUND;AADLIB;SAVEINFO;VM;warpgate_hooks")
+        # the modules name functions of others, which the test does not call
+        target_link_options(test_daylight_${variant} PRIVATE -Wl,--unresolved-symbols=ignore-all)
+        target_link_libraries(test_daylight_${variant} PRIVATE rewraithed_hasm)
         game_regression(warp_gates_${variant} ${game_target}
             "${PORT_DIR}/tests/warpgates/warp_gates.c" "warpgate_hooks;STREAM")
         game_regression(debug_menu_${variant} ${game_target}
