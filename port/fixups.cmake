@@ -1468,6 +1468,55 @@ game_fixup(Game/LIGHT3D.c
     FIND    "    if (li != NULL)\n    {\n        dist = li->radius - dist;"
     REPLACE "    {\n        extern LightInstance *port_qol_nearest_light(Instance *instance, LightInstance *light, long *distance);\n\n        li = port_qol_nearest_light(instance, li, &dist);\n    }\n\n    if (li != NULL)\n    {\n        dist = li->radius - dist;")
 
+# -uncut: day and night (port/src/uncut_daylight.c). Each hook does nothing
+# without -uncut.
+#
+# The light changes in the loaded units with the clock, and in a unit that
+# loads. The plane shift starts from full light, so it needs the light too.
+game_fixup(Game/GAMELOOP.c
+    FIND    "            GAMELOOP_CalcGameTime();\n"
+    REPLACE "            GAMELOOP_CalcGameTime();\n\n            {\n                extern void port_daylight_update(void);\n\n                port_daylight_update();\n            }\n")
+game_fixup(Game/STREAM.c
+    FIND    "        MORPH_UpdateNormals(level);\n    }\n\n    STREAM_ConnectStream(streamUnit);\n"
+    REPLACE "        MORPH_UpdateNormals(level);\n    }\n\n    {\n        extern void port_daylight_load(StreamUnit *unit);\n\n        port_daylight_load(streamUnit);\n    }\n\n    STREAM_ConnectStream(streamUnit);\n")
+game_fixup(Game/STREAM.c
+    FIND    "                b1 = (mc->morphColor15 >> 7) & 0xF8;\n"
+    REPLACE "                b1 = (mc->morphColor15 >> 7) & 0xF8;\n\n                {\n                    extern void port_daylight_tint(Level *level, long *r, long *g, long *b);\n\n                    port_daylight_tint(BaseLevel, &r0, &g0, &b0);\n                }\n")
+game_fixup(Game/STREAM.c
+    FIND    "            v->b0 = (v->rgb15 >> 7) & 0xF8;\n"
+    REPLACE "            v->b0 = (v->rgb15 >> 7) & 0xF8;\n\n            {\n                extern int port_daylight_vertex(Level *level, TVertex *v);\n\n                port_daylight_vertex(BaseLevel, v);\n            }\n")
+game_fixup(Game/STREAM.c
+    FIND    "            MORPH_DoStep(&StreamTracker.StreamList[i], StreamTracker.StreamList[i].baseAreaName);\n"
+    REPLACE "            MORPH_DoStep(&StreamTracker.StreamList[i], StreamTracker.StreamList[i].baseAreaName);\n\n            {\n                extern void port_daylight_shift(Level *level);\n\n                port_daylight_shift(StreamTracker.StreamList[i].level);\n            }\n")
+
+# At dawn and dusk the game does not round the background outdoors. The open
+# rooms get the same. Only -uncut sets the unit flag 0x8000.
+game_fixup(Game/GAMELOOP.c
+    FIND    "(!(level->unitFlags & 0x2)))"
+    REPLACE "(!(level->unitFlags & 0x8002)))")
+
+# The sun burns vampires, and keeps them out of its light, by day only.
+game_fixup(Game/MONSTER/MONLIB.c
+    FIND    "        if ((!(bsp->flags & 0x8)) && (((level->unitFlags & 0x2)) || ((bsp->flags & 0x50))))\n"
+    REPLACE "        extern int port_daylight_sun(void);\n\n        if (port_daylight_sun() && (!(bsp->flags & 0x8)) && (((level->unitFlags & 0x2)) || ((bsp->flags & 0x50))))\n")
+
+# The music's extra variable selects the night mix outdoors.
+game_fixup(Game/RAZIEL/RAZIEL.c
+    FIND    "    RAZIEL_SetInteractiveMusic(SOUND_MODIFIER_EXTRA_MUSIC, level->unitFlags & 0x4000);\n"
+    REPLACE "    {\n        extern long port_daylight_music(Level *level);\n\n        RAZIEL_SetInteractiveMusic(SOUND_MODIFIER_EXTRA_MUSIC, port_daylight_music(level));\n    }\n")
+
+# The save keeps the time of day. A new game starts at noon, because its save
+# is empty.
+game_fixup(Game/SAVEINFO.c
+    FIND    "    GlobalSave->currentTime = (unsigned long)gameTrackerX.currentTime;\n"
+    REPLACE "    GlobalSave->currentTime = (unsigned long)gameTrackerX.currentTime;\n\n    {\n        extern void port_daylight_save(void);\n\n        port_daylight_save();\n    }\n")
+game_fixup(Game/SAVEINFO.c
+    FIND    "        gameTrackerX.currentTime = GlobalSave->currentTime;\n"
+    REPLACE "        gameTrackerX.currentTime = GlobalSave->currentTime;\n\n        {\n            extern void port_daylight_restore(void);\n\n            port_daylight_restore();\n        }\n")
+game_fixup(Game/SAVEINFO.c
+    FIND    "    GlobalSave->CurrentBirthID = 8192;\n"
+    REPLACE "    GlobalSave->CurrentBirthID = 8192;\n\n    {\n        extern void port_daylight_restore(void);\n\n        port_daylight_restore();\n    }\n")
+
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     include("${PORT_DIR}/linux/fixups.cmake")
 endif()

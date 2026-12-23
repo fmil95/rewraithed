@@ -54,6 +54,7 @@ set(HASM_EXTERNS
     DRAW_Zclip_subdiv:3
     MATH3D_FastSqrt:1
     port_qol_projectile_terrain_light:3
+    port_daylight_vertex:2
 )
 
 # Terrain uses one dynamic light per BSP leaf. Check the Reaver
@@ -79,7 +80,26 @@ string(REPLACE "${_terrain_light_anchor}"
 set(_hasm1_patched "${CMAKE_CURRENT_BINARY_DIR}/generated/HASM_1.s")
 file(CONFIGURE OUTPUT "${_hasm1_patched}" CONTENT "${_hasm1_text}" @ONLY)
 
-set(HASM_SOURCES "${_hasm1_patched}" "${SOULRE_DIR}/src/Game/HASM_2.s")
+# -uncut: each colour that a vertex object writes gets the light of the time of
+# day (port/src/uncut_daylight.c).
+set(_hasm2 "${SOULRE_DIR}/src/Game/HASM_2.s")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_hasm2}")
+file(READ "${_hasm2}" _hasm2_text)
+set(_vertex_color [=[  .L800786F8:
+    sb         $t5, 0x9($t3)
+    sb         $t6, 0xA($t3)
+]=])
+string(FIND "${_hasm2_text}" "${_vertex_color}" _vertex_color_pos)
+if(_vertex_color_pos EQUAL -1)
+    message(FATAL_ERROR "Could not locate the vertex object colour hook in HASM_2.s")
+endif()
+string(REPLACE "${_vertex_color}"
+    "${_vertex_color}    addu       $a0, $s7, $zero\n    jal        port_daylight_vertex\n    addu       $a1, $t3, $zero\n"
+    _hasm2_text "${_hasm2_text}")
+set(_hasm2_patched "${CMAKE_CURRENT_BINARY_DIR}/generated/HASM_2.s")
+file(CONFIGURE OUTPUT "${_hasm2_patched}" CONTENT "${_hasm2_text}" @ONLY)
+
+set(HASM_SOURCES "${_hasm1_patched}" "${_hasm2_patched}")
 set(HASM_OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/generated/hasm_recomp.c")
 
 set(_hasm_args --gte "${SOULRE_DIR}/include/gte_macros.s" --out "${HASM_OUTPUT}")
