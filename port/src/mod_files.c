@@ -17,6 +17,7 @@
 #include "uncut_kain2.h"
 #include "uncut_lost_music.h"
 #include "uncut_spirit_cast.h"
+#include "uncut_turel_scene.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -1086,6 +1087,49 @@ static void add_uncut_kain2(void)
     printf("[rewraithed] -uncut: after the second Kain fight, %s\n", report);
 }
 
+/* -uncut: Turel's fight in the Lost Levels' Smokestack. The builder's files
+ * (uncut_turel_scene.c) come before the Lost Levels' own. It runs with the
+ * Lost Levels as the earlier areas too: the units are the same files. */
+static unsigned char *turel_read(void *ctx, const char *path, long *size)
+{
+    char file[MAX_PATH_LENGTH];
+    unsigned char *data;
+
+    (void)ctx;
+
+    lost_levels_folder(file, sizeof(file));
+    snprintf(file + strlen(file), sizeof(file) - strlen(file), "%s", path);
+
+    data = read_whole_file(file, size);
+
+    /* the sound banks and the units that give sounds are the disc's */
+    return (data != NULL) ? data : read_july_file(LOAD_HashName((char *)path), size);
+}
+
+static void turel_add(void *ctx, const char *path, const unsigned char *data, long size)
+{
+    (void)ctx;
+    add_mod_data(path, data, size, "-uncut's Turel fight");
+}
+
+static void add_uncut_turel(void)
+{
+    char report[256];
+
+    if (!port_has_flag("-uncut") || !lost_levels_ready())
+    {
+        return;
+    }
+
+    if (!uncut_turel_scene(turel_read, turel_add, NULL, report, sizeof(report)))
+    {
+        printf("[rewraithed] -uncut: no Turel fight: %s\n", report);
+        return;
+    }
+
+    printf("[rewraithed] -uncut: Turel's fight, %s\n", report);
+}
+
 /* -uncut: Raziel's Spirit Glyph cast as one more keylist of the disc's
  * raziel.drm (uncut_spirit_cast.c), from the April disc in the proto
  * folder. A raziel.drm in the mods folder comes first. Without the keylist,
@@ -1296,6 +1340,7 @@ void LOAD_InitCdLoader(char *bigFileName, char *voiceFileName)
         add_uncut_sunlight_forge();
         add_uncut_huba16();
         add_uncut_kain2();
+        add_uncut_turel();
         add_uncut_lost_files();
         add_earlier_areas();
         add_uncut_lost_units();

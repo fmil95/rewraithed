@@ -1517,6 +1517,27 @@ game_fixup(Game/SAVEINFO.c
     FIND    "    GlobalSave->CurrentBirthID = 8192;\n"
     REPLACE "    GlobalSave->CurrentBirthID = 8192;\n\n    {\n        extern void port_daylight_restore(void);\n\n        port_daylight_restore();\n    }\n")
 
+# -uncut: Turel's fight (port/src/uncut_turel.c). The Lost Levels' morboss
+# object gets its function table before the game tests its module.
+game_fixup(Game/MONSTER/MONAPI.c
+    FIND    "    if (!(object->oflags2 & 0x10000000))\n    {\n"
+    REPLACE "    {\n        extern void port_uncut_turel_bind(Object *object);\n\n        port_uncut_turel_bind(object);\n    }\n\n    if (!(object->oflags2 & 0x10000000))\n    {\n")
+
+# The Reaver that holds Turel's projectile throws what it hits and breaks a
+# pillar, from its blade (SoulReaverCollide) and its bolt
+# (CollideReaverProjectile).
+game_fixup(Game/REAVER.c
+    FIND    "static short FireReaverFlag;\n"
+    REPLACE "static short FireReaverFlag;\n\nint port_uncut_turel_reaver(Instance *instance);\n")
+game_fixup(Game/REAVER.c
+    FIND    "    if ((collideInfo->type0 == 1) && "
+    REPLACE "    if ((port_uncut_turel_reaver(instance) == 0) && (collideInfo->type0 == 1) && ")
+# It has one use. The bolt that it launches (SoulReaverPost) takes the
+# projectile along, and the Reaver is the Material Reaver again.
+game_fixup(Game/REAVER.c
+    FIND    "                pData->birthInstance->collideFunc = CollideReaverProjectile;\n"
+    REPLACE "                pData->birthInstance->collideFunc = CollideReaverProjectile;\n\n                if (reaverData->CurrentReaver == 9)\n                {\n                    reaverData->CurrentReaver = 2;\n                }\n")
+
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     include("${PORT_DIR}/linux/fixups.cmake")
 endif()

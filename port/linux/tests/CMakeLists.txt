@@ -63,8 +63,32 @@ if(TARGET rewraithed-jly14)
             "${PORT_DIR}/tests/glyphs/spirit_cast_anim.c" "uncut_spirit_cast;LOAD3D;RESOLVE;ANIMG2;ANMG2ILF;POOLMMG2")
         target_include_directories(test_spirit_cast_anim_${variant} PRIVATE "${PORT_DIR}/src")
         game_regression(kain2_chrono_${variant} ${game_target}
-            "${PORT_DIR}/tests/kain2/kain2_chrono.c" "uncut_kain2;uncut_forges;EVENT;LOAD3D;RESOLVE;SPLINE")
+            "${PORT_DIR}/tests/kain2/kain2_chrono.c" "uncut_kain2;uncut_script;uncut_forges;EVENT;LOAD3D;RESOLVE;SPLINE")
         target_include_directories(test_kain2_chrono_${variant} PRIVATE "${PORT_DIR}/src")
+        game_regression(turel_scene_${variant} ${game_target}
+            "${PORT_DIR}/tests/turel/turel_scene.c" "uncut_turel_scene;uncut_turel_water;uncut_script;uncut_forges;EVENT;LOAD3D;RESOLVE;SPLINE")
+        target_include_directories(test_turel_scene_${variant} PRIVATE "${PORT_DIR}/src")
+        game_regression(turel_route_${variant} ${game_target}
+            "${PORT_DIR}/tests/turel/turel_route.c" "uncut_turel_route;MATH3D")
+        game_regression(turel_boss_${variant} ${game_target}
+            "${PORT_DIR}/tests/turel/turel_boss.c" "uncut_turel;MONAPI;MONTABLE;REAVER;MATH3D;STATE;ANIMG2;POOLMMG2")
+        target_link_options(test_turel_boss_${variant} PRIVATE -Wl,--wrap=MonsterMessage
+            -Wl,--wrap=MonsterCollide -Wl,--wrap=MonsterQuery -Wl,--wrap=G2EmulationInstanceQueryPassedFrame
+            -Wl,--wrap=G2EmulationInstanceSwitchAnimationAlpha -Wl,--wrap=G2EmulationInstanceSetAnimSpeed
+            -Wl,--wrap=G2EmulationInstanceQueryAnimation -Wl,--wrap=G2EmulationInstanceQueryFrame
+            -Wl,--wrap=MonsterProcess -Wl,--wrap=port_psx_rand)
+        game_regression(turel_evade_${variant} ${game_target}
+            "${PORT_DIR}/tests/turel/turel_evade.c" "uncut_turel;uncut_turel_route;MONAPI;MONLIB;MONSTER;MATH3D;PHYSICS;STATE;ANIMG2;INSTNCG2;POOLMMG2;QUATVM;TIMERG2;VM")
+        # the shared combat names the game's other states, which this test never runs
+        target_link_options(test_turel_evade_${variant} PRIVATE -Wl,--unresolved-symbols=ignore-all)
+        target_link_libraries(test_turel_evade_${variant} PRIVATE rewraithed_hasm)
+        game_regression(turel_bolt_${variant} ${game_target}
+            "${PORT_DIR}/tests/turel/turel_bolt.c" "uncut_turel;COLLIDE;PHYSOBS;PHYSICS;REAVER;MATH3D;STATE")
+        # the collision and the objects name functions of other modules, which the test does not call
+        target_link_options(test_turel_bolt_${variant} PRIVATE -Wl,--unresolved-symbols=ignore-all
+            -Wl,--wrap=G2EmulationInstanceQueryPassedFrame -Wl,--wrap=G2EmulationInstanceSetAnimation
+            -Wl,--wrap=G2EmulationInstanceSetMode)
+        target_link_libraries(test_turel_bolt_${variant} PRIVATE rewraithed_hasm)
         game_regression(lost_music_${variant} ${game_target}
             "${PORT_DIR}/tests/lost_music/lost_music.c" "uncut_lost_music;uncut_forges;LOAD3D;RESOLVE;SOUND")
         target_include_directories(test_lost_music_${variant} PRIVATE "${PORT_DIR}/src")
