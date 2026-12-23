@@ -1,15 +1,19 @@
 /*
- * -uncut: the ways between four areas as in the prototypes. The snow canyon
- * leads to the Smokestack (uncut_smokestack.c), with two caves beside it
- * (uncut_morlock_caves.c), and the Oracle's Cave opens from Dumah's area
- * (uncut_oracle_route.c). In the retail game the canyon leads to the Oracle's
- * Cave, and nothing leads to the Smokestack.
+ * -uncut: ways between rooms as in the prototypes, in two groups:
  *
- * The first way takes the canyon's doorway from the Oracle's Cave, so the two
- * come together or not at all. This file reads the rooms, lets both ways
- * change them in memory, and serves them when nothing is wrong.
+ *  - The snow canyon leads to the Smokestack (uncut_smokestack.c), with two
+ *    caves beside it (uncut_morlock_caves.c). The Oracle's Cave opens from
+ *    Dumah's area (uncut_oracle_route.c). In the retail game the canyon leads
+ *    to the Oracle's Cave, and nothing leads to the Smokestack. The first way
+ *    takes the canyon's doorway from the Oracle's Cave, so the two come
+ *    together or not at all.
+ *  - The Human Citadel leads to the Undercity (uncut_undercity.c). In the
+ *    retail game nothing does.
  *
- * Called from add_uncut_routes (mod_files.c) at start-up.
+ * This file reads the rooms of a group and lets its ways change them in memory.
+ * It serves them when nothing is wrong. A fault in one group leaves the other.
+ *
+ * Called from mod_files.c at start-up.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -17,8 +21,6 @@
 
 #include "proto_convert.h"
 #include "uncut_routes.h"
-
-#define ROUTES          2
 
 typedef struct
 {
@@ -137,15 +139,16 @@ static int load_file(const RouteFile *file, RouteRead read, void *ctx, Drm *leve
     return ok;
 }
 
-int uncut_routes(RouteRead read, UncutAddFile add, void *ctx, char *report, size_t reportSize)
+/* `routes` ways that come together, or none of them. `made` is the report for all of them. */
+static int serve_routes(const Route *const *route, int routes, const char *made, RouteRead read, UncutAddFile add, void *ctx,
+                        char *report, size_t reportSize)
 {
-    static const Route *const route[ROUTES] = { &oracle_route, &smokestack_route };
-    RouteLoad *load = (RouteLoad *)calloc(ROUTES, sizeof(*load));
+    RouteLoad *load = (RouteLoad *)calloc((size_t)routes, sizeof(*load));
     const char *why = (load == NULL) ? "no memory" : NULL, *name = "";
     char path[64];
     int r, i;
 
-    for (r = 0; (why == NULL) && (r < ROUTES); r++)
+    for (r = 0; (why == NULL) && (r < routes); r++)
     {
         for (i = 0; (why == NULL) && (i < route[r]->files); i++)
         {
@@ -155,7 +158,7 @@ int uncut_routes(RouteRead read, UncutAddFile add, void *ctx, char *report, size
         }
     }
 
-    for (r = 0; (why == NULL) && (r < ROUTES); r++)
+    for (r = 0; (why == NULL) && (r < routes); r++)
     {
         name = "";
         why = route[r]->change(load[r].level, load[r].room, load[r].sounds);
@@ -177,7 +180,7 @@ int uncut_routes(RouteRead read, UncutAddFile add, void *ctx, char *report, size
         }
     }
 
-    for (r = 0; (load != NULL) && (r < ROUTES); r++)
+    for (r = 0; (load != NULL) && (r < routes); r++)
     {
         for (i = 0; i < route[r]->files; i++)
         {
@@ -211,7 +214,22 @@ int uncut_routes(RouteRead read, UncutAddFile add, void *ctx, char *report, size
 
     free(load);
     snprintf(report, reportSize, "%s%s", (why == NULL) ? "" : name,
-        (why == NULL) ? "the canyon leads to the Smokestack, and Dumah's area to the Oracle's Cave" : why);
+        (why == NULL) ? made : why);
 
     return why == NULL;
+}
+
+int uncut_routes(RouteRead read, UncutAddFile add, void *ctx, char *report, size_t reportSize)
+{
+    static const Route *const route[] = { &oracle_route, &smokestack_route };
+
+    return serve_routes(route, 2, "the canyon leads to the Smokestack, and Dumah's area to the Oracle's Cave", read, add, ctx,
+                        report, reportSize);
+}
+
+int uncut_undercity(RouteRead read, UncutAddFile add, void *ctx, char *report, size_t reportSize)
+{
+    static const Route *const route[] = { &undercity_route };
+
+    return serve_routes(route, 1, "through the cistern and the pipe, and out by April's city9", read, add, ctx, report, reportSize);
 }

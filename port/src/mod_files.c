@@ -794,6 +794,8 @@ static void add_uncut_lair_retreat(void)
     }
 }
 
+static void add_uncut_undercity(void);
+
 static void add_earlier_areas(void)
 {
     const char *date = port_arg("-earlierareas");
@@ -822,6 +824,7 @@ static void add_earlier_areas(void)
 
         lost_levels_folder(earlier_folder, sizeof(earlier_folder));
         add_uncut_lair_retreat();
+        add_uncut_undercity();
         add_uncut_lost_music();
         scan_lost_mods(earlier_folder, add_mod_file);
         port_scan_folder(earlier_folder, add_lost_file, NULL);
@@ -946,6 +949,7 @@ static void add_uncut_lost_units(void)
 
     read_disc_directories();
     add_uncut_lair_retreat();
+    add_uncut_undercity();
     add_uncut_lost_music();
     scan_lost_mods(folder, add_lost_new_unit_file);
     port_scan_folder(folder, add_lost_new_unit_file, NULL);
@@ -1313,9 +1317,9 @@ static int load_mod_file(ModFile *m)
     return 1;
 }
 
-/* -uncut: the snow canyon leads to the Smokestack, and Dumah's area to the
- * Oracle's Cave (uncut_routes.c). The files are those of the disc, the Lost
- * Levels and the two prototypes. Not with earlier areas, as the Fire Forge. */
+/* -uncut: the snow canyon leads to the Smokestack, Dumah's area to the Oracle's
+ * Cave, and the Citadel to the Undercity (uncut_routes.c). The files are those of
+ * the disc, the Lost Levels and the two prototypes. */
 static unsigned char *routes_read(void *ctx, const char *build, const char *path, long *size)
 {
     char (*image)[600] = ctx;
@@ -1334,40 +1338,59 @@ static unsigned char *routes_read(void *ctx, const char *build, const char *path
 static void routes_add(void *ctx, const char *path, const unsigned char *data, long size)
 {
     (void)ctx;
-    add_mod_data(path, data, size, "-uncut's ways to the Smokestack and the Oracle's Cave");
+    add_mod_data(path, data, size, "-uncut's ways between the areas");
 }
 
-static void add_uncut_routes(void)
+/* The builder's rooms, from the player's discs. `unit` are the two rooms that
+ * the disc does not have: they borrow the directory of `source`. */
+static void add_uncut_way(int (*build)(RouteRead read, UncutAddFile add, void *ctx, char *report, size_t reportSize),
+                          const char *made, const char *off, const char *const unit[2], const char *source)
 {
-    static const char *const unit[] = { "adda1", "adda2" };
     char report[700];
     char image[PROTO_DISC_COUNT][600];
     int i, found = 1;
-
-    if (!uncut_disc_areas())
-    {
-        return;
-    }
 
     for (i = 0; found && (i < PROTO_DISC_COUNT); i++)
     {
         found = proto_disc_locate(i, image[i], sizeof(image[i]), report, sizeof(report));
     }
 
-    if (!found || !uncut_routes(routes_read, routes_add, image, report, sizeof(report)))
+    if (!found || !build(routes_read, routes_add, image, report, sizeof(report)))
     {
-        printf("[rewraithed] -uncut: no way to the Smokestack: %s\n", report);
+        printf("[rewraithed] -uncut: %s: %s\n", off, report);
         return;
     }
 
-    for (i = 0; (i < 2) && (new_unit_count < MAX_NEW_UNITS); i++)     /* they borrow the directory of the room that adda1 takes the place of */
+    for (i = 0; (i < 2) && (new_unit_count < MAX_NEW_UNITS); i++, new_unit_count++)
     {
         snprintf(new_unit_name[new_unit_count], 16, "%s", unit[i]);
-        snprintf(new_unit_source[new_unit_count], 16, "%s", "nightb11");
-        new_unit_count++;
+        snprintf(new_unit_source[new_unit_count], 16, "%s", source);
     }
 
-    printf("[rewraithed] -uncut: %s\n", report);
+    printf("[rewraithed] -uncut: %s%s\n", made, report);
+}
+
+/* not with earlier areas, as the Fire Forge */
+static void add_uncut_routes(void)
+{
+    static const char *const unit[] = { "adda1", "adda2" };
+
+    if (uncut_disc_areas())
+    {
+        add_uncut_way(uncut_routes, "", "no way to the Smokestack", unit, "nightb11");      /* adda1 takes nightb11's place */
+    }
+}
+
+/* also with the Lost Levels chosen, whose Undercity it changes. A prototype's
+ * areas have rooms of their own. */
+static void add_uncut_undercity(void)
+{
+    static const char *const unit[] = { "city12", "city16" };
+
+    if (port_has_flag("-uncut") && !port_earlier_areas_on())
+    {
+        add_uncut_way(uncut_undercity, "the Undercity in the Human Citadel: ", "no way to the Undercity", unit, "city11");
+    }
 }
 
 /* --- mod folders (the launcher's Mods window, port/shared/mod_folders.h) ---

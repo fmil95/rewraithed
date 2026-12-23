@@ -71,6 +71,15 @@ short *script_words(Drm *d, long code, int *n);
 /* the event `number`, or 0 */
 long find_event(Drm *d, int number);
 
+/* EventBasicObject fields. The ID is an instance's. */
+#define O_NUMBER        2       /* a short */
+#define O_UNIT          4
+#define O_ID            8
+
+/* the first object of the event with that type and with `value` at `field`
+ * (O_*), or 0. An `ev` of 0 has no objects. */
+long find_object(Drm *d, long ev, int type, int field, long value);
+
 /* a new event with no objects and no actions */
 long add_event(Drm *d, int number);
 
@@ -170,6 +179,10 @@ int add_pieces(Drm *d, long ev, const short *w, int n, const Piece *piece, int p
 
 /* the intro with the UniqueID `id`, or 0 */
 long intro_of(Drm *d, long id);
+
+/* The unit's intros take the UniqueIDs from `first` on, also in its scripts.
+ * 1, or 0 for a unit with no intros. */
+int renumber_intros(Drm *d, long first);
 
 /* the intro `name` with number `num`, or 0 */
 long find_intro(Drm *d, const char *name, int num);

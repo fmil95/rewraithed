@@ -37,6 +37,7 @@
 #include <string.h>
 
 #include "uncut_forges.h"
+#include "uncut_script.h"
 
 #define FORGE           "aluka47"
 #define FORGE_HOST      "aluka14"
@@ -2022,66 +2023,6 @@ done:
     return ok;
 }
 
-/* its intros' UniqueIDs from SUN_FIRST_ID, and its scripts' instance
- * objects (kind 1: id, flags, unitID, introUniqueID) with them */
-static int sun_renumber(Drm *d)
-{
-    long t = T(d), intros = ptr(d, t + 0x0C), n = g32(d, t + 0x08), pi = ptr(d, 0xDC), i;
-    long *old = (long *)calloc((size_t)(n > 0 ? n : 1), sizeof(long));
-
-    if ((old == NULL) || (intros == 0))
-    {
-        free(old);
-        return 0;
-    }
-
-    for (i = 0; i < n; i++)
-    {
-        old[i] = g32(d, intros + i * INTRO_SIZE + 0x14);
-        p32(d, intros + i * INTRO_SIZE + 0x14, SUN_FIRST_ID + i);
-    }
-
-    if (pi != 0)
-    {
-        long e, count = g32(d, pi);
-
-        for (e = 0; (e < count) && !d->bad; e++)
-        {
-            long ev = ptr(d, pi + 4 + e * 4), list, k, objects;
-
-            if (ev == 0)
-            {
-                continue;
-            }
-
-            objects = g16(d, ev + 2);
-            list = ptr(d, ev + 16);
-
-            for (k = 0; (list != 0) && (k < objects); k++)
-            {
-                long ob = ptr(d, list + k * 4), m;
-
-                if ((ob == 0) || (g16(d, ob) != 1))
-                {
-                    continue;
-                }
-
-                for (m = 0; m < n; m++)
-                {
-                    if (g32(d, ob + 8) == old[m])
-                    {
-                        p32(d, ob + 8, SUN_FIRST_ID + m);
-                        break;
-                    }
-                }
-            }
-        }
-    }
-
-    free(old);
-    return !d->bad;
-}
-
 /* the doorway's signal: the signal list copied to the body's end with
  * `msig` (40 bytes: one stream signal) after it, every pointer into the list
  * following; the doorway's signal faces the size of the April 14 forge's
@@ -2373,7 +2314,7 @@ int uncut_sunlight_forge(UncutReadFile read, UncutAddFile add, void *ctx, char *
     }
 
     /* it keeps its own name and unit ID, as the April 14 prototype's */
-    if (forge.bad || (hash_unit(SUN_FORGE) != g32(&forge, 0xF8)) || !sun_renumber(&forge) ||
+    if (forge.bad || (hash_unit(SUN_FORGE) != g32(&forge, 0xF8)) || !renumber_intros(&forge, SUN_FIRST_ID) ||
         ((signalFaces = sun_signal(&forge, msig, planeX)) != 2) || !sun_portal(&forge, old.body + oldPortal, dx, dy, dz))
     {
         snprintf(report, reportSize, "%s isn't laid out as expected", SUN_FORGE);

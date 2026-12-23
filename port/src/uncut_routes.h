@@ -1,6 +1,6 @@
 /*
- * -uncut: the ways to the Oracle's Cave and to the Smokestack as in the
- * prototypes (uncut_routes.c).
+ * -uncut: the ways to the Oracle's Cave, the Smokestack and the Undercity as
+ * in the prototypes (uncut_routes.c).
  */
 #ifndef REWRAITHED_UNCUT_ROUTES_H
 #define REWRAITHED_UNCUT_ROUTES_H
@@ -14,10 +14,12 @@
  * NULL for the disc and the Lost Levels. */
 typedef unsigned char *(*RouteRead)(void *ctx, const char *build, const char *path, long *size);
 
-/* Changes the rooms of both ways and gives them to `add`. It gives none when a
- * file is missing or not as expected. 1, or 0, and `report` tells what was made
- * or why not. */
+/* The ways to the Oracle's Cave and to the Smokestack, and the way through the
+ * Undercity. Each changes its rooms and gives them to `add`. It gives none when a
+ * file is missing or not as expected. Returns 1, or 0. `report` tells what was
+ * made or why not. */
 int uncut_routes(RouteRead read, UncutAddFile add, void *ctx, char *report, size_t reportSize);
+int uncut_undercity(RouteRead read, UncutAddFile add, void *ctx, char *report, size_t reportSize);
 
 /* --- the parts of a way, for uncut_routes.c --- */
 
@@ -40,7 +42,7 @@ typedef struct
     const char *music;          /* the area's, for a room without its own (name_music) */
 } RouteFile;
 
-#define ROUTE_FILES     20
+#define ROUTE_FILES     31      /* each has a bit in ImageMove.rooms */
 
 typedef struct
 {
@@ -55,6 +57,23 @@ typedef struct
 
 extern const Route oracle_route;        /* uncut_oracle_route.c */
 extern const Route smokestack_route;    /* uncut_smokestack.c */
+extern const Route undercity_route;     /* uncut_undercity.c */
+
+/* The files of the Undercity: a place in its list, and a bit of ImageMove.rooms */
+enum
+{
+    CITY8, CITY9, CITY10, CITY11, CITY12, CITY16, UNDRCT1, UNDRCT2, UNDRCT3, UNDRCT4, UNDRCT5, UNDRCT8, UNDRCT9, UNDRCT10, UNDRCT11,
+    UNDRCT12, UNDRCT15, UNDRCT16, UNDRCT17, UNDRCT20, UNDRCT21, UNDRCT22, UNDRCT23, UNDRCT24, UNDRCT25, UNDRCT26,
+    UNDERCITY_FILES
+};
+
+/* Its rooms show the right textures through their doorways, and the pipe has
+ * undrct1's stones (uncut_undercity_rooms.c). 1, or 0. */
+int undercity_textures(Drm *level, LinkRoom *room);
+
+/* undrct17's two switches open its upper doors, and the main chamber's water
+ * falls when undrct5's gate shuts (uncut_undercity_rooms.c). 1, or 0. */
+int undercity_scripts(Drm *level);
 
 /* February's rooms get their doorways and contents, and city20 its wall
  * (uncut_morlock_caves.c). The last three are the disc's rooms. 1, or 0. */

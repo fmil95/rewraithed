@@ -174,6 +174,23 @@ long add_event(Drm *d, int number)
     return ev;
 }
 
+long find_object(Drm *d, long ev, int type, int field, long value)
+{
+    int i;
+
+    for (i = 0; (ev != 0) && (i < g16(d, ev + 2)) && !d->bad; i++)
+    {
+        long ob = ptr(d, ptr(d, ev + E_OBJECTS) + i * 4);
+
+        if ((g16(d, ob) == type) && (((field == O_NUMBER) ? g16(d, ob + field) : g32(d, ob + field)) == value))
+        {
+            return ob;
+        }
+    }
+
+    return 0;
+}
+
 /* The index of an object in the event's list. A missing object joins the
  * list. An instance is known by its UniqueID, the others by their number. */
 int event_object(Drm *d, long ev, int type, int number, long unit, long id)
@@ -355,6 +372,33 @@ void set_script(Drm *d, long ev, long field, int action, const short *w, int wor
     long code = new_script(d, w, words, NULL);
 
     p32(d, ptr(d, ev + field) + action * 4, code);
+}
+
+int renumber_intros(Drm *d, long first)
+{
+    long intros = ptr(d, T(d) + 0x0C), n = g32(d, T(d) + 0x08), events = ptr(d, L_EVENTS), i, k;
+
+    for (i = 0; (events != 0) && (i < g32(d, events)) && !d->bad; i++)
+    {
+        long ev = ptr(d, events + 4 + i * 4);
+
+        for (k = 0; k < g16(d, ev + 2); k++)
+        {
+            long ob = ptr(d, ptr(d, ev + E_OBJECTS) + k * 4), it = (g16(d, ob) == EVENT_ID_INSTANCE) ? intro_of(d, g32(d, ob + O_ID)) : 0;
+
+            if (it != 0)
+            {
+                p32(d, ob + O_ID, first + (it - intros) / INTRO_SIZE);
+            }
+        }
+    }
+
+    for (i = 0; i < n; i++)
+    {
+        p32(d, intros + i * INTRO_SIZE + 0x14, first + i);
+    }
+
+    return (intros != 0) && !d->bad;
 }
 
 /* the intro `name` with number `num`, or 0 */

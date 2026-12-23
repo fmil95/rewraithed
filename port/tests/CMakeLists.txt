@@ -17,7 +17,7 @@ set_tests_properties(launcher PROPERTIES TIMEOUT 30 ENVIRONMENT "QT_QPA_PLATFORM
 # game_regression(<name> <source> "<game modules>" [SOURCES <file>...] [WRAP <function>...] [HASM] [PARTIAL] [RETAIL])
 # Recompile the selected modules of each game with a trap on unhandled zero divisors.
 # HASM: link the game's assembly. PARTIAL: the modules name functions of others, which the test does not call.
-# RETAIL: no July test, as -uncut needs the retail game. daylight and warp_gates have one, as they
+# RETAIL: no July test, as -uncut needs the retail game. daylight, warp_gates and room_change have one, as they
 # also check the game without -uncut, and spirit_glyph for the July files that its fixups change.
 function(game_regression name source modules)
     cmake_parse_arguments(PARSE_ARGV 3 arg "HASM;PARTIAL;RETAIL" "" "SOURCES;WRAP")
@@ -86,15 +86,18 @@ if(TARGET rewraithed-jly14)
     game_regression(turel_scene builders/turel_scene.c
         "uncut_turel_scene;uncut_turel_water;${room_modules};EVENT;LOAD3D;RESOLVE;SPLINE" RETAIL)
     game_regression(lair_retreat builders/lair_retreat.c
-        "uncut_lair_retreat;${room_modules};COLLIDE;EVENT;LOAD3D;RESOLVE;SIGNAL;SPLINE" RETAIL PARTIAL)
+        "${room_modules};COLLIDE;EVENT;LOAD3D;RESOLVE;SIGNAL;SPLINE" RETAIL PARTIAL)
     game_regression(forges builders/forges.c "uncut_forges;uncut_huba16;${room_modules}" RETAIL)
-    # link.c, smokestack.c and oracle_route.c include the file that they test
+    # link.c, lair_retreat.c, smokestack.c and oracle_route.c include the file that they test
     game_regression(link builders/link.c "proto_convert;${room_modules}" RETAIL)
     game_regression(smokestack builders/smokestack.c "uncut_morlock_caves;${room_modules}" RETAIL)
     game_regression(oracle_route builders/oracle_route.c "uncut_morlock_caves;${room_modules}" RETAIL)
     game_regression(morlock_caves builders/morlock_caves.c "uncut_morlock_caves;${room_modules}" RETAIL)
     game_regression(morlock_water builders/morlock_water.c
         "uncut_morlock_water;${room_modules};EVENT;LOAD3D;PIPE3D;RESOLVE;SAVEINFO;SPLINE" RETAIL PARTIAL)
+    # undercity.c includes uncut_undercity_rooms.c
+    game_regression(undercity builders/undercity.c
+        "uncut_undercity;uncut_routes;${room_modules};proto_convert;CAMERA;COLLIDE;EVENT;INSTANCE;LOAD3D;MATH3D;RESOLVE;SAVEINFO;SIGNAL;SPLINE" RETAIL HASM PARTIAL)
     game_regression(lost_music builders/lost_music.c "uncut_lost_music;uncut_image;LOAD3D;RESOLVE;SOUND" RETAIL PARTIAL
         WRAP LOAD_DoesFileExist)
     game_regression(spirit_cast_anim builders/spirit_cast_anim.c
@@ -104,7 +107,8 @@ if(TARGET rewraithed-jly14)
 
     # all builders with the player's own files (REWRAITHED_TEST_FILES), or skipped
     game_regression(disc disc/disc.c
-        "uncut_forges;uncut_huba16;uncut_kain2;uncut_lair_retreat;uncut_lost_music;uncut_monster_clip;uncut_morlock_caves;uncut_morlock_water;uncut_oracle_route;uncut_routes;uncut_smokestack;uncut_spirit_cast;uncut_turel_scene;uncut_turel_water;${room_modules};proto_convert;proto_disc;LOAD3D;RESOLVE" RETAIL)
+        "uncut_forges;uncut_huba16;uncut_kain2;uncut_lair_retreat;uncut_lost_music;uncut_monster_clip;uncut_morlock_caves;uncut_morlock_water;uncut_oracle_route;uncut_routes;uncut_smokestack;uncut_spirit_cast;uncut_turel_scene;uncut_turel_water;uncut_undercity;uncut_undercity_rooms;${room_modules};proto_convert;proto_disc;LOAD3D;RESOLVE;STREAM;warpgate_hooks" RETAIL
+        WRAP lost_levels_folder)
     set_tests_properties(disc_retail PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 60)
 
     # code that runs in play
@@ -125,6 +129,7 @@ if(TARGET rewraithed-jly14)
     game_regression(daylight game/daylight.c
         "uncut_daylight;GAMELOOP;STREAM;MONLIB;RAZIEL;RAZLIB;SOUND;AADLIB;SAVEINFO;VM;warpgate_hooks" HASM PARTIAL)
     game_regression(warp_gates game/warp_gates.c "warpgate_hooks;STREAM")
+    game_regression(room_change game/room_change.c "load_hooks;GAMELOOP;STRMLOAD" WRAP SDL_GetTicks)
     game_regression(cutscene_skip game/cutscene_skip.c "cutscene_hooks")
     game_regression(debug_menu game/debug_menu.c "DEBUG" PARTIAL)
 

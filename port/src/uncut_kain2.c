@@ -104,21 +104,14 @@ static int cut_meeting(Drm *d, long ev)
 /* an event's CALL of event `from` becomes a CALL of event `to`: 1, or 0 */
 static int retarget_call(Drm *d, long ev, int from, int to)
 {
-    long list = ptr(d, ev + E_OBJECTS);
-    int n = (ev != 0) ? g16(d, ev + 2) : 0, i;
+    long ob = find_object(d, ev, EVENT_ID_EVENT, O_NUMBER, from);
 
-    for (i = 0; i < n; i++)
+    if (ob != 0)
     {
-        long ob = ptr(d, list + i * 4);
-
-        if ((g16(d, ob) == EVENT_ID_EVENT) && (g16(d, ob + 2) == from))
-        {
-            p16(d, ob + 2, to);
-            return 1;
-        }
+        p16(d, ob + O_NUMBER, to);
     }
 
-    return 0;
+    return ob != 0;
 }
 
 /* Places are from marker#101. Event -4 plays Raziel's run there, so he stops
@@ -250,20 +243,9 @@ static const Piece reward[] =
 /* the number of the event's terrain group of `unit`, or -1 */
 static int event_group(Drm *d, long ev, long unit)
 {
-    long list = ptr(d, ev + E_OBJECTS);
-    int n = (ev != 0) ? g16(d, ev + 2) : 0, i;
+    long ob = find_object(d, ev, EVENT_ID_TGROUP, O_UNIT, unit);
 
-    for (i = 0; i < n; i++)
-    {
-        long ob = ptr(d, list + i * 4);
-
-        if ((g16(d, ob) == EVENT_ID_TGROUP) && (g32(d, ob + 4) == unit))
-        {
-            return g16(d, ob + 2);
-        }
-    }
-
-    return -1;
+    return (ob != 0) ? g16(d, ob + O_NUMBER) : -1;
 }
 
 /* the event's sound marker of `unit` (an instance object with no intro), or 0 */

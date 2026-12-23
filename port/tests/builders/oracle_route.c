@@ -232,7 +232,7 @@ int main(void)
 
     for (r = 0; r < FILES; r++)
     {
-        CHECK(first_clash(moves, COUNT(moves), r) == -1);
+        CHECK(first_clash(moves, COUNT(moves), NULL, 0, r) == -1);
     }
 
     puts("PASS oracle route");

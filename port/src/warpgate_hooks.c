@@ -165,7 +165,9 @@ static void read_emblems(void)
     {
         int *r = emblem_rects[emblem_count];
 
-        if ((sscanf(line, "gate_vram %d %d %d %d", &r[0], &r[1], &r[2], &r[3]) == 4) && (r[0] >= 0) && (r[1] >= 0) &&
+        /* some files of this version have the room's name before the place */
+        if (((sscanf(line, "gate_vram %d %d %d %d", &r[0], &r[1], &r[2], &r[3]) == 4) ||
+            (sscanf(line, "gate_vram %*s %d %d %d %d", &r[0], &r[1], &r[2], &r[3]) == 4)) && (r[0] >= 0) && (r[1] >= 0) &&
             (r[2] > 0) && (r[3] > 0) && (r[0] + r[2] <= 512) && (r[1] + r[3] <= 256))
         {
             emblem_count++;
@@ -210,6 +212,23 @@ static void read_emblems(void)
     emblem_read = 1;
 }
 
+/* With -uncut the two rooms are destinations. The log tells a fault at the
+ * start, not first at a gate. */
+static void load_emblems(void)
+{
+    read_emblems();
+
+    if (emblem_count != MAX_EMBLEM_RECTS)
+    {
+        printf("[rewraithed] -uncut: no complete emblems for the two added warp gates: lost\\index.txt has %d of %d places\n",
+               emblem_count, MAX_EMBLEM_RECTS);
+    }
+    else if (emblem_read != 1)
+    {
+        printf("[rewraithed] -uncut: no emblems for the two added warp gates: undrct23.crm or retreat9.crm is missing\n");
+    }
+}
+
 static void cut_gate_emblems(void)
 {
     /* The two rooms shown from another gate room: through the gate (the
@@ -218,6 +237,11 @@ static void cut_gate_emblems(void)
     static uint16_t there[64 * 256];
     int loaded[2] = { 0, 0 };
     int i;
+
+    if ((emblem_read == 0) && (port_warp_count() > WARP_ROOMS))
+    {
+        load_emblems();
+    }
 
     if (WARPGATE_GetWarpRoomIndex(gameTrackerX.baseAreaName) < 0)
     {
@@ -237,11 +261,6 @@ static void cut_gate_emblems(void)
     if ((loaded[0] == 0) && (loaded[1] == 0))
     {
         return;
-    }
-
-    if (emblem_read == 0)
-    {
-        read_emblems();
     }
 
     /* again whenever it isn't there: the room's own .crm, loaded after the

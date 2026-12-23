@@ -4,8 +4,10 @@
  * these the test is skipped. After that, a file that a builder does not find is a
  * fault.
  *
- * It checks what must be true of any level file, and no value of the discs. The
- * files that the builders make stay in memory. */
+ * It checks what must be true of any level file, and no value of the discs. Then
+ * it walks through all doorways of the game. The next room must already be
+ * right in the texture block of the room before it. The files that the builders
+ * make stay in memory. */
 #include "uncut_forges.h"
 #include "uncut_huba16.h"
 #include "uncut_kain2.h"
@@ -18,9 +20,11 @@
 #include "../common/check.h"
 #include "../../shared/proto_disc.h"
 #include "Game/LOAD3D.h"
+#include "Game/OBTABLE.h"
 #include "Game/STREAM.h"
 
 #include <malloc.h>
+#include <math.h>
 #include <string.h>
 
 enum { SKIPPED = 77, MAX_FILES = 400, NO_SIGNAL = 0xFFFF, SIGNAL_FACE = 0xC0 };
@@ -126,6 +130,13 @@ static int routes(UncutReadFile read, UncutAddFile add, void *ctx, char *report,
     return uncut_routes(read_route, add, ctx, report, size);
 }
 
+static int undercity(UncutReadFile read, UncutAddFile add, void *ctx, char *report, size_t size)
+{
+    (void)read;
+
+    return uncut_undercity(read_route, add, ctx, report, size);
+}
+
 static int spirit_cast(UncutReadFile read, UncutAddFile add, void *ctx, char *report, size_t size)
 {
     return uncut_spirit_cast_anim(read, read_april, add, ctx, report, size);
@@ -159,6 +170,7 @@ static const struct
     { "the ways to the Smokestack and the Oracle's Cave", routes, NULL },
     { "Turel's fight", uncut_turel_scene, read_both },
     { "the way to the Retreat", uncut_lair_retreat, read_both },
+    { "the Undercity", undercity, NULL },
     { "the Lost Levels' music", lost_music, read_lost },
     { "the Spirit Glyph's cast", spirit_cast, read_disc },
     { "a possessed Turelim's arms", monster_clip, read_disc }
@@ -458,6 +470,560 @@ static void test_files(void)
     printf("disc: %d files, %d rooms, %d faults\n", count, rooms, faults);
 }
 
+/* --- each room of the game, with the files that it loads --- */
+
+enum { MAX_ROOMS = 500, WORDS = 512, LINES = 256, DISC_ONLY = 0, UNCUT = 1 };
+
+typedef struct
+{
+    char name[16];
+    Level *level;               /* NULL: no such room */
+    const unsigned short *block;
+    unsigned char *file[2];     /* what this list has read */
+    unsigned char *old;         /* the .crm before any builder, for test_objects */
+} Room;
+
+typedef struct
+{
+    Room room[MAX_ROOMS];
+    int rooms, uncut;
+} World;
+
+static World worlds[2];
+
+/* the file that the game loads: with -uncut a builder's comes first, and the Lost Levels come last */
+static unsigned char *game_file(World *w, Room *room, int block)
+{
+    char path[64];
+    unsigned char *data;
+    long size;
+    int i;
+
+    area_path(room->name, block ? "crm" : "drm", path, sizeof(path));
+
+    for (i = 0; w->uncut && (i < count); i++)
+    {
+        if (strcmp(made[i].path, path) == 0)
+        {
+            return block ? made[i].data : (unsigned char *)made[i].level;
+        }
+    }
+
+    data = proto_bigfile_read(disc[DISC], path, &size);
+    data = ((data == NULL) && w->uncut) ? whole_file("", path, &size) : data;
+    room->file[block] = data;
+
+    if ((data == NULL) || (block && (size != CRM_SIZE)))
+    {
+        return NULL;
+    }
+
+    return block ? data : (unsigned char *)load(data, size);
+}
+
+static Room *find_room(World *w, const char *name, int length)
+{
+    Room *room = w->room;
+    unsigned char *block;
+
+    for (; room < &w->room[w->rooms]; room++)
+    {
+        if ((_strnicmp(room->name, name, (size_t)length) == 0) && (room->name[length] == '\0'))
+        {
+            return room;
+        }
+    }
+
+    CHECK((w->rooms < MAX_ROOMS) && (length < (int)sizeof(room->name)));
+    w->rooms++;
+    memcpy(room->name, name, (size_t)length);
+    _strlwr(room->name);
+    room->level = (Level *)game_file(w, room, 0);
+    block = game_file(w, room, 1);
+    room->block = (block != NULL) ? (const unsigned short *)(block + CRM_HEADER) : NULL;
+    room->level = (block != NULL) ? room->level : NULL;
+
+    return room;
+}
+
+/* the room behind doorway `i`, or NULL for a gate and for a room that does not exist */
+static Room *next_room(World *w, const Room *room, int i)
+{
+    StreamUnitPortal *portal;
+    const char *name = (portals(room->level, &portal) > i) ? portal[i].tolevelname : "";
+    Room *next = (strchr(name, ',') != NULL) ? find_room(w, name, (int)strcspn(name, ",")) : NULL;
+
+    return ((next != NULL) && (next->level != NULL) && (next != room)) ? next : NULL;
+}
+
+/* --- the texture blocks --- */
+
+/* a texture entry's picture, in words of the block */
+typedef struct
+{
+    int depth;                  /* 0: 16 colours, 1: 256, 2: the words are colours */
+    int x, u0, u1, v0, v1;      /* the page, and the texels in it */
+    int clutX, clutY;
+} Picture;
+
+static Picture picture_of(const TextureFT3 *t)
+{
+    Picture p = { (t->tpage >> 7) & 3, (t->tpage & 15) * 64 - 512, t->u0, t->u0, t->v0, t->v0, (t->clut & 63) * 16 - 512, t->clut >> 6 };
+    const int u[2] = { t->u1, t->u2 }, v[2] = { t->v1, t->v2 };
+    int i;
+
+    p.depth = (p.depth > 2) ? 2 : p.depth;
+
+    for (i = 0; i < 2; i++)
+    {
+        p.u0 = (u[i] < p.u0) ? u[i] : p.u0;
+        p.u1 = (u[i] > p.u1) ? u[i] : p.u1;
+        p.v0 = (v[i] < p.v0) ? v[i] : p.v0;
+        p.v1 = (v[i] > p.v1) ? v[i] : p.v1;
+    }
+
+    return p;
+}
+
+static int texel(const unsigned short *block, const Picture *p, int u, int v)
+{
+    int word = block[v * WORDS + p->x + (u >> (2 - p->depth))], bits = 4 << p->depth;
+
+    return (p->depth == 2) ? word : block[p->clutY * WORDS + p->clutX + ((word >> ((u & ((16 / bits) - 1)) * bits)) & ((1 << bits) - 1))];
+}
+
+/* 1 if the two blocks show another picture: more than 1.5 of 31 for a colour, on
+ * average. The conversion of a picture to 16 colours changes less. */
+static int shows_other(const TextureFT3 *t, const unsigned short *a, const unsigned short *b)
+{
+    Picture p = picture_of(t);
+    long sum = 0, n = 0;
+    int u, v, k;
+
+    CHECK(in_block(t));
+
+    for (v = p.v0; v <= p.v1; v += 2)
+    {
+        for (u = p.u0; u <= p.u1; u += 2)
+        {
+            int c = texel(a, &p, u, v), d = texel(b, &p, u, v);
+
+            for (k = 0; k < 15; k += 5, n++)
+            {
+                sum += abs(((c >> k) & 31) - ((d >> k) & 31));
+            }
+        }
+    }
+
+    return 2 * sum > 3 * n;
+}
+
+static double area(const Terrain *t, const TFace *face)
+{
+    const Position *p[3] = { (const Position *)&t->vertexList[face->face.v0].vertex, (const Position *)&t->vertexList[face->face.v1].vertex,
+        (const Position *)&t->vertexList[face->face.v2].vertex };
+    double a[3] = { p[1]->x - p[0]->x, p[1]->y - p[0]->y, p[1]->z - p[0]->z }, b[3] = { p[2]->x - p[0]->x, p[2]->y - p[0]->y, p[2]->z - p[0]->z };
+    double x = a[1] * b[2] - a[2] * b[1], y = a[2] * b[0] - a[0] * b[2], z = a[0] * b[1] - a[1] * b[0];
+
+    return sqrt(x * x + y * y + z * z);
+}
+
+/* the face's picture, or NULL. pillars10 has faces and no pictures. */
+static const TextureFT3 *texture_of(const Terrain *t, const TFace *face)
+{
+    const TextureFT3 *texture = (const TextureFT3 *)((char *)t->StartTextureList + face->textoff);
+
+    return ((face->attr & SIGNAL_FACE) || (texture >= (TextureFT3 *)t->EndTextureList)) ? NULL : texture;
+}
+
+/* The percent of the faces of `next` that show another picture in the block of
+ * `room`, rounded up. The game draws them so when it cannot wait for the block of
+ * `next` (port_block_wait). */
+static int wrong_share(const Room *room, const Room *next)
+{
+    const Terrain *t = next->level->terrain;
+    int entries = (int)((TextureFT3 *)t->EndTextureList - (TextureFT3 *)t->StartTextureList), i;
+    signed char *seen = (signed char *)calloc((size_t)entries + 1, 1);
+    double all = 0, wrong = 0;
+
+    for (i = 0; i < t->numFaces; i++)
+    {
+        const TextureFT3 *texture = texture_of(t, &t->faceList[i]);
+        double size = area(t, &t->faceList[i]);
+        int k = (texture != NULL) ? (int)(texture - (TextureFT3 *)t->StartTextureList) : 0;
+
+        if (texture != NULL)
+        {
+            seen[k] = seen[k] ? seen[k] : (signed char)(shows_other(texture, next->block, room->block) ? 1 : -1);
+            all += size;
+            wrong += (seen[k] == 1) ? size : 0;
+        }
+    }
+
+    free(seen);
+
+    return (wrong > 0) ? (int)ceil(100 * wrong / all) : 0;
+}
+
+/* The doorways whose next room does not fit into the block, with the percent that
+ * is wrong. A limit can only go down. */
+static const struct
+{
+    const char *next, *room;
+    int limit;
+} known[] =
+{
+    { "mrlock5", "mrlock6", 87 }, { "mrlock2", "mrlock3", 40 }, { "lair12", "lair4", 36 }, { "adda1", "oracle2", 28 },
+    { "mrlock12", "lair11", 28 }, { "lair11", "lair4", 24 }, { "lair31", "lair9", 22 }, { "lair7", "lair9", 14 },
+    { "lair9", "lair20", 14 }, { "lair17", "lair9", 14 }, { "lair21", "lair9", 14 }, { "lair9", "lair6", 11 },
+    { "lair9", "lair7", 11 }, { "lair9", "lair16", 11 }, { "lair9", "lair17", 11 }, { "lair9", "lair21", 11 },
+    { "lair9", "lair31", 11 }, { "nightb5", "adda1", 10 }, { "undrct12", "undrct11", 6 }, { "lair2", "lair24", 4 },
+    { "mrlock2", "mrlock1", 4 }, { "oracle1", "oracle23", 4 }, { "mrlock9", "lair4", 3 }, { "oracle2", "adda1", 3 },
+    { "adda1", "nightb5", 2 }, { "lair2", "lair23", 2 }, { "lair2", "lair25", 2 }, { "mrlock3", "lair9", 2 },
+    { "mrlock7", "mrlock1", 2 }, { "treat11", "retreat1", 2 }, { "lair4", "lair11", 1 }, { "lair4", "lair12", 1 },
+    { "mrlock6", "mrlock5", 1 }, { "mrlock7", "mrlock8", 1 }, { "oracle5", "oracle3", 1 },
+    { "retreat1", "treat11", 1 }, { "undrct3", "undrct26", 1 }, { "undrct15", "undrct16", 1 }
+};
+
+static int limit_of(const Room *next, const Room *room)
+{
+    int i;
+
+    for (i = 0; i < COUNT(known); i++)
+    {
+        if ((strcmp(known[i].next, next->name) == 0) && (strcmp(known[i].room, room->name) == 0))
+        {
+            return known[i].limit;
+        }
+    }
+
+    return 0;
+}
+
+/* The first rooms are the ones that the list has. The walk adds the rooms behind their doorways. */
+static void test_blocks(World *w)
+{
+    char what[80];
+    int i, k, n, doorways = 0, limits = 0;
+
+    find_room(w, "under1", 6);
+
+    for (i = 0; i < w->rooms; i++)
+    {
+        const Room *room = &w->room[i];
+        StreamUnitPortal *portal;
+
+        n = (room->level != NULL) ? portals(room->level, &portal) : 0;
+
+        for (k = 0; k < n; k++)
+        {
+            Room *next = next_room(w, room, k);
+            int wrong, limit, before;
+
+            for (before = 0; (next != NULL) && (before < k); before++)
+            {
+                next = (next_room(w, room, before) == next) ? NULL : next;      /* a second doorway to the same room */
+            }
+
+            if (next == NULL)
+            {
+                continue;
+            }
+
+            wrong = wrong_share(room, next);
+            limit = w->uncut ? limit_of(next, room) : 0;
+            doorways++;
+            limits += limit > 0;
+
+            if (wrong != limit)
+            {
+                snprintf(what, sizeof(what), "%d %% (limit %d) of %s is wrong in the block of", wrong, limit, next->name);
+                fault(what, room->name);
+            }
+        }
+    }
+
+    CHECK((doorways > 700) && (limits == (w->uncut ? COUNT(known) : 0)));
+    printf("blocks: %d rooms, %d doorways, %d with a limit\n", w->rooms, doorways, limits);
+}
+
+/* --- objects that draw from the block of their room --- */
+
+typedef struct
+{
+    char name[17];
+    Object *object;             /* NULL: it has a place of its own in the video memory */
+    unsigned char *file;
+    const Room *checked;        /* a room has many of one object */
+} Prop;
+
+enum { MAX_PROPS = 800 };
+
+static Prop props[MAX_PROPS];
+static int prop_count;
+
+static Prop *find_prop(const char *name)
+{
+    Prop *prop = props;
+    char path[64];
+    long size;
+    int i;
+
+    for (; prop < &props[prop_count]; prop++)
+    {
+        if (_stricmp(prop->name, name) == 0)
+        {
+            return prop;
+        }
+    }
+
+    CHECK(prop_count < MAX_PROPS);
+    prop_count++;
+    snprintf(prop->name, sizeof(prop->name), "%s", name);
+    snprintf(path, sizeof(path), "\\kain2\\object\\%s\\%s.drm", name, name);
+    prop->file = read_disc(NULL, path, &size);
+    prop->file = (prop->file != NULL) ? prop->file : read_lost(NULL, path, &size);
+
+    if (prop->file != NULL)
+    {
+        prop->file = (unsigned char *)realloc(prop->file, (size_t)(size + 3) & ~3);     /* the game copies whole words */
+        prop->object = (Object *)load(prop->file, size);
+
+        for (i = 0; i < prop->object->numModels; i++)
+        {
+            CHECK(prop->object->modelList[i] != NULL);
+        }
+
+        prop->object = (prop->object->vramSize.x == -1) ? prop->object : NULL;
+    }
+
+    return prop;
+}
+
+/* the block of a room before any builder */
+static const unsigned short *old_block(Room *room)
+{
+    char path[64];
+    long size = 0;
+
+    if (room->old == NULL)
+    {
+        area_path(room->name, "crm", path, sizeof(path));
+        room->old = read_lost(NULL, path, &size);
+        room->old = (room->old != NULL) ? room->old : read_disc(NULL, path, &size);
+    }
+
+    return (room->old != NULL) ? (const unsigned short *)(room->old + CRM_HEADER) : NULL;
+}
+
+/* The pictures of an object of `home` that the block of `room` had and has no more */
+static int lost_pictures(const Object *object, Room *home, Room *room)
+{
+    const unsigned short *own = old_block(home), *before = old_block(room);
+    int i, lost = 0;
+
+    for (i = 0; (own != NULL) && (before != NULL) && (i < object->numModels); i++)
+    {
+        const TextureMT3 *t = object->modelList[i]->startTextures;
+
+        for (; t < object->modelList[i]->endTextures; t++)
+        {
+            const TextureFT3 entry = { .u0 = t->u0, .v0 = t->v0, .clut = t->clut, .u1 = t->u1, .v1 = t->v1, .tpage = t->tpage, .u2 = t->u2, .v2 = t->v2 };
+
+            lost += in_block(&entry) && !shows_other(&entry, own, before) && shows_other(&entry, own, room->block);
+        }
+    }
+
+    return lost;
+}
+
+static void check_object(World *w, Room *home, const char *name)
+{
+    Prop *prop = find_prop(name);
+    char what[80];
+    int i, lost, doors;
+    StreamUnitPortal *portal;
+
+    doors = ((prop->object != NULL) && (prop->checked != home)) ? portals(home->level, &portal) : -1;
+
+    for (i = -1; (doors >= 0) && (i < doors); i++)
+    {
+        Room *room = (i < 0) ? home : next_room(w, home, i);
+
+        /* undrct26's block has no place for the bubbles of undrct3 */
+        if ((room != NULL) && ((lost = lost_pictures(prop->object, home, room)) > 0) &&
+            ((strcmp(prop->name, "dumbub") != 0) || (strcmp(room->name, "undrct26") != 0)))
+        {
+            snprintf(what, sizeof(what), "%d pictures of %s from %s are gone in the block of", lost, prop->name, home->name);
+            fault(what, room->name);
+        }
+    }
+
+    prop->checked = home;
+}
+
+static void test_objects(World *w)
+{
+    char name[17] = "";
+    int i, k;
+
+    for (i = 0; i < w->rooms; i++)
+    {
+        Room *room = &w->room[i];
+        const char *list = (room->level != NULL) ? room->level->objectNameList : NULL;
+
+        for (; (list != NULL) && ((unsigned char)*list != 255); list += 16)
+        {
+            memcpy(name, list, 16);
+            check_object(w, room, name);
+        }
+
+        for (k = 0; (room->level != NULL) && (k < room->level->numIntros); k++)
+        {
+            memcpy(name, room->level->introList[k].name, 16);
+            check_object(w, room, name);
+        }
+    }
+
+    check_object(w, find_room(w, "mrlock6", 7), "morboss");        /* he comes in from mrlock13 */
+
+    for (i = 0; i < prop_count; i++)
+    {
+        free(props[i].file);
+    }
+}
+
+/* --- the emblems of the two added warp gates, through the game's reader (warpgate_hooks.c) --- */
+
+enum { GATES = 16, ADDED = 14, EMBLEMS = 12 };
+
+extern WarpRoom port_warp_rooms[GATES];
+void port_warpgate_push_covers(void);
+
+GameTracker gameTrackerX;
+Camera theCamera;
+ObjectAccess objectAccess[28];
+
+static RECT16 emblem[EMBLEMS];
+static int emblems;
+
+void __wrap_lost_levels_folder(char *out, size_t size)
+{
+    snprintf(out, size, "%s/lost", root);
+}
+
+int port_has_flag(const char *name)
+{
+    return strcmp(name, "-uncut") == 0;
+}
+
+int port_mod_has_file(const char *path)
+{
+    (void)path;
+
+    return 1;
+}
+
+int port_StoreImage(RECT16 *rect, u_long *p)
+{
+    memset(p, 0, (size_t)rect->w * rect->h * 2);
+
+    return 0;
+}
+
+int port_LoadImage(RECT16 *rect, u_long *p)
+{
+    const unsigned short *word = (const unsigned short *)p;
+    int i, blank = 1;
+
+    for (i = 0; i < rect->w * rect->h; i++)
+    {
+        blank &= (word[i] == word[0]);
+    }
+
+    CHECK((emblems < EMBLEMS) && !blank);
+    emblem[emblems++] = *rect;
+
+    return 0;
+}
+
+static int meets(const RECT16 *r, int x, int y, int w, int h)
+{
+    return (r->x - 512 < x + w) && (x < r->x - 512 + r->w) && (r->y < y + h) && (y < r->y + r->h);
+}
+
+/* a room that is drawn from the block of gate `gate` needs none of the places of
+ * another gate's emblem */
+static void check_emblem_places(const Room *room, const char *gate)
+{
+    const Terrain *t = room->level->terrain;
+    int i, k, bad = 0;
+
+    for (i = 0; i < t->numFaces; i++)
+    {
+        const TextureFT3 *texture = texture_of(t, &t->faceList[i]);
+
+        for (k = 0; (texture != NULL) && (k < emblems); k++)
+        {
+            Picture p = picture_of(texture);
+            int x = p.x + (p.u0 >> (2 - p.depth)), w = p.x + (p.u1 >> (2 - p.depth)) - x + 1;
+
+            bad |= (strcmp(room->name, port_warp_rooms[ADDED + k / (EMBLEMS / 2)].name) != 0) &&
+                (meets(&emblem[k], x, p.v0, w, p.v1 - p.v0 + 1) || ((p.depth < 2) && meets(&emblem[k], p.clutX, p.clutY, 16 << (4 * p.depth), 1)));
+        }
+    }
+
+    if (bad)
+    {
+        scenario = room->name;
+        fault("draws from the places of an emblem, beside the gate", gate);
+    }
+}
+
+static void test_gates(World *w)
+{
+    char number[20];
+    int i, k, n;
+
+    scenario = "the gates";
+    strcpy(gameTrackerX.baseAreaName, port_warp_rooms[0].name);
+
+    for (i = ADDED; i < GATES; i++)
+    {
+        strcpy(StreamTracker.StreamList[i].baseAreaName, port_warp_rooms[i].name);
+        StreamTracker.StreamList[i].used = 2;
+    }
+
+    port_warpgate_push_covers();
+
+    if (emblems != EMBLEMS)
+    {
+        snprintf(number, sizeof(number), "%d of %d", emblems, EMBLEMS);
+        fault("the places of the emblems:", number);
+    }
+
+    for (i = 0; i < GATES; i++)
+    {
+        const char *name = port_warp_rooms[i].name;
+        const Room *room = find_room(w, name, (int)strlen(name));
+        StreamUnitPortal *portal;
+
+        CHECK(room->level != NULL);
+        check_emblem_places(room, name);
+        n = portals(room->level, &portal);
+
+        for (k = 0; k < n; k++)
+        {
+            const Room *next = next_room(w, room, k);
+
+            if (next != NULL)
+            {
+                check_emblem_places(next, name);
+            }
+        }
+    }
+}
+
 int main(void)
 {
     static const char *const folder[DISCS] = { "disc", "proto/february", "proto/april" };
@@ -488,6 +1054,22 @@ int main(void)
 
     test_builders();
     test_files();
+    scenario = "retail";
+    test_blocks(&worlds[DISC_ONLY]);
+    scenario = "-uncut";
+    worlds[UNCUT].uncut = 1;
+    test_blocks(&worlds[UNCUT]);
+    test_objects(&worlds[UNCUT]);
+    test_gates(&worlds[UNCUT]);
+
+    for (i = 0; i < 2 * MAX_ROOMS; i++)
+    {
+        Room *room = &worlds[i / MAX_ROOMS].room[i % MAX_ROOMS];
+
+        free(room->file[0]);
+        free(room->file[1]);
+        free(room->old);
+    }
 
     for (i = 0; i < count; i++)
     {

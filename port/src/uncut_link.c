@@ -9,8 +9,9 @@
  * not converted as neighbours (lost_levels.c) do not have this.
  *
  * Called from uncut_lair_retreat.c, uncut_oracle_route.c, uncut_smokestack.c,
- * uncut_morlock_caves.c, uncut_morlock_water.c, uncut_routes.c and
- * uncut_turel_water.c, which change copies of the rooms at start-up.
+ * uncut_morlock_caves.c, uncut_morlock_water.c, uncut_routes.c,
+ * uncut_turel_water.c, uncut_undercity.c and uncut_undercity_rooms.c, which
+ * change copies of the rooms at start-up.
  */
 #include <math.h>
 #include <stdio.h>
@@ -24,6 +25,8 @@
 #define L_MUSIC         0xF4    /* Level.dynamicMusicName */
 
 static int normal_index(Drm *d, const double n[3]);
+static void set_normal(Drm *d, long index);
+static void fit_bounds(Drm *d, long leaf);
 
 /* --- doorways --- */
 
@@ -217,6 +220,64 @@ int number_trigger(Drm *d, const short corner[3], int num)
     return 0;
 }
 
+int add_trigger(Drm *d, const short corner[4][3], int num)
+{
+    long leaf = signal_leaf(d), nv = g32(d, T(d) + T_NUMVERTICES), nf = g32(d, T(d) + T_NUMFACES);
+    int off, i, k;
+
+    if ((leaf == 0) || (ptr(d, leaf + 8) + g16(d, leaf + 0xC) * FACE_SIZE != ptr(d, T(d) + T_FACES) + nf * FACE_SIZE))
+    {
+        return 0;
+    }
+
+    off = add_signal(d, num, 1);
+    grow_terrain(d, 4, 2, 0);
+
+    for (i = 0; i < 12; i++)
+    {
+        p16(d, ptr(d, T(d) + T_VERTICES) + (nv + i / 3) * VERTEX_SIZE + (i % 3) * 2, corner[i / 3][i % 3]);
+    }
+
+    for (i = 0; i < 2; i++)
+    {
+        long face = ptr(d, T(d) + T_FACES) + (nf + i) * FACE_SIZE;
+
+        for (k = 0; k < 3; k++)
+        {
+            p16(d, face + k * 2, (int)nv + ((k == 0) ? 0 : k + i));
+        }
+
+        p16(d, face + 6, 0x44);
+        p16(d, face + 10, off);
+        set_normal(d, nf + i);
+    }
+
+    leaf = signal_leaf(d);
+    p16(d, leaf + 0xC, g16(d, leaf + 0xC) + 2);
+    fit_bounds(d, leaf);
+
+    return !d->bad;
+}
+
+int turn_portal(Drm *d, int num)
+{
+    long portal = find_portal(d, num);
+    unsigned char corner[8];
+    int i;
+
+    /* the first and the last corner of each triangle change places */
+    for (i = 0; (i < 2) && (portal != 0); i++)
+    {
+        unsigned char *first = d->body + portal + 0x2C + i * 0x18;
+
+        memcpy(corner, first, sizeof(corner));
+        memcpy(first, first + 0x10, sizeof(corner));
+        memcpy(first + 0x10, corner, sizeof(corner));
+    }
+
+    return portal != 0;
+}
+
 /* the place of corner `k` of a face */
 static void face_corner(Drm *d, long face, int k, int at[3])
 {
@@ -268,7 +329,7 @@ int fit_doorway(Drm *d, int num, int to, Drm *from, int there, const short shift
 {
     long face = signal_face(d, num), other = signal_face(from, there), portal = find_portal(d, num), leaf = signal_leaf(d);
     long nv = g32(d, T(d) + T_NUMVERTICES), index, signal;
-    int box[6], at[3], i, k;
+    int at[3], i, k;
 
     if ((face == 0) || (other == 0) || (portal == 0) || (leaf == 0))
     {
@@ -285,12 +346,6 @@ int fit_doorway(Drm *d, int num, int to, Drm *from, int there, const short shift
     }
 
     grow_terrain(d, 6, 0, 0);
-    leaf = signal_leaf(d);
-
-    for (k = 0; k < 6; k++)
-    {
-        box[k] = g16(d, leaf + 0x10 + k * 2);
-    }
 
     /* the trigger is seen from this side, so its corners go the other way round */
     for (i = 0; i < 6; i++)
@@ -300,16 +355,13 @@ int fit_doorway(Drm *d, int num, int to, Drm *from, int there, const short shift
 
         for (k = 0; k < 3; k++)
         {
-            at[k] += shift[k];
-            p16(d, ptr(d, T(d) + T_VERTICES) + (nv + i) * VERTEX_SIZE + k * 2, at[k]);
-            box[k] = (at[k] < box[k]) ? at[k] : box[k];
-            box[3 + k] = (at[k] > box[3 + k]) ? at[k] : box[3 + k];
+            p16(d, ptr(d, T(d) + T_VERTICES) + (nv + i) * VERTEX_SIZE + k * 2, at[k] + shift[k]);
         }
     }
 
     set_normal(d, index);
     set_normal(d, index + 1);
-    put_bounds(d, signal_leaf(d), box);
+    fit_bounds(d, signal_leaf(d));
     shape_portal(d, find_portal(d, num), to);
 
     return !d->bad;
@@ -524,6 +576,30 @@ void put_bounds(Drm *d, long leaf, const int box[6])
     }
 }
 
+/* the leaf's bounds grow to hold all its faces */
+static void fit_bounds(Drm *d, long leaf)
+{
+    int box[6], at[3], i, k;
+
+    for (k = 0; k < 6; k++)
+    {
+        box[k] = g16(d, leaf + 0x10 + k * 2);
+    }
+
+    for (i = 0; (i < g16(d, leaf + 0xC) * 3) && !d->bad; i++)
+    {
+        face_corner(d, ptr(d, leaf + 8) + (i / 3) * FACE_SIZE, i % 3, at);
+
+        for (k = 0; k < 3; k++)
+        {
+            box[k] = (at[k] < box[k]) ? at[k] : box[k];
+            box[3 + k] = (at[k] > box[3 + k]) ? at[k] : box[3 + k];
+        }
+    }
+
+    put_bounds(d, leaf, box);
+}
+
 void put_tree(Drm *d, long index, long face, int faces, const int box[6], int flags, int id)
 {
     long leaf = append(d, LEAF_SIZE), tree = ptr(d, T(d) + T_TREES) + index * TREE_SIZE;
@@ -545,8 +621,7 @@ void put_tree(Drm *d, long index, long face, int faces, const int box[6], int fl
     p16(d, tree + 0x1A, id);
 }
 
-/* `n` groups with no faces, after the one at place `after` of the list */
-static void add_empty_groups(Drm *d, int after, int n)
+void add_empty_groups(Drm *d, int after, int n)
 {
     long groups = ptr(d, T(d) + T_TREES) + (after + 1) * TREE_SIZE, leaf;
     int i, k;
@@ -1179,6 +1254,25 @@ int move_pictures(Drm *d, unsigned char *const *image, int images, const MovingP
     }
 
     return !d->bad;
+}
+
+void share_images(const LinkRoom *room, const SharedImage *image, int images)
+{
+    int i, r;
+
+    for (i = 0; i < images; i++, image++)
+    {
+        const unsigned short *from = block_of(room[image->from].image);
+
+        for (r = 0; (image->rooms >> r) != 0; r++)
+        {
+            if (image->rooms & (1 << r))
+            {
+                copy_rect(block_of(room[r].image), image->x, image->y, from, image->x, image->y, image->w, image->h);
+                copy_rect(block_of(room[r].image), image->clutX, image->clutY, from, image->clutX, image->clutY, image->colours, 1);
+            }
+        }
+    }
 }
 
 int copy_images(Drm *d, const unsigned char *from, unsigned char *to)

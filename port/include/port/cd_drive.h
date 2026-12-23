@@ -42,6 +42,9 @@ int port_movie_active(void);
  * entered before going on (port/src/load_hooks.c) */
 void port_preload_wait(void);
 
+/* the texture block of the room just entered is loaded first (same file) */
+void port_block_wait(void);
+
 /* sector the drive is at (streams advance in real time) */
 int port_cd_position(void);
 

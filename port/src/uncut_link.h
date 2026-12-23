@@ -27,6 +27,16 @@ int close_doorway(Drm *d, int num);
  * first face has the corner `corner`. 1, or 0 for no such trigger. */
 int number_trigger(Drm *d, const short corner[3], int num);
 
+/* A new trigger with a stream signal: `corner` goes round its rectangle, and
+ * its front is where that is clockwise. 1, or 0. The faces of the unit's
+ * signals must be the last ones. */
+int add_trigger(Drm *d, const short corner[4][3], int num);
+
+/* The portal of doorway `num` faces the other way: 1, or 0 for no such portal.
+ * The game draws the next room only through a portal that faces the camera
+ * (STREAM_GetClipRect). */
+int turn_portal(Drm *d, int num);
+
 /* Doorway `num` becomes doorway `to`, with the shape of the other side. That is
  * doorway `there` of the room `from`, which is at `shift` from it. 1, or 0. */
 int fit_doorway(Drm *d, int num, int to, Drm *from, int there, const short shift[3]);
@@ -49,6 +59,9 @@ long signal_leaf(Drm *d);
 
 /* the leaf's box (low x, y, z, high x, y, z) and its sphere, in both realms */
 void put_bounds(Drm *d, long leaf, const int box[6]);
+
+/* `n` groups with no faces, after the one at place `after` of the list */
+void add_empty_groups(Drm *d, int after, int n);
 
 /* tree `index` of the list gets one leaf with the faces from `face` on */
 void put_tree(Drm *d, long index, long face, int faces, const int box[6], int flags, int id);
@@ -103,11 +116,16 @@ typedef struct
  * A save has a room's objects and terrain groups by their places in its lists
  * (INSTANCE_IntroduceSavedInstanceWithIntro, SAVE_UpdateLevelWithSave). So
  * both lists keep the disc's order and length. A marker, which nothing shows,
- * is in the place of an object that does not come along. Empty groups come
- * after the group at place `after`. */
+ * is in the place of an object that does not come along. It has a UniqueID of
+ * its own, so the game gives it no saved object (fixups.cmake). Empty groups
+ * come after the group at place `after`. */
 long take_place(Drm *d, Drm *disc, const char *name, const Contents *c, int after, int more);
 
-/* --- textures --- */
+/* --- textures ---
+ *
+ * A room's block needs all images of the rooms beside it, also those that no
+ * doorway shows. The game cannot always wait for the block of the room that
+ * Raziel enters (port_block_wait). Then it draws that room with the old one. */
 
 /* An image of the texture block that moves, as 16 colours, to a place that is
  * free in each room that shows it */
@@ -119,8 +137,8 @@ typedef struct
     short clutX, clutY;
     short toX, toY;
     short toClutX, toClutY;
-    short rooms;                /* bit k: room k. 0: the place has a picture that looks the same */
-    short of;                   /* bit k: room k's entries move. 0: those of each room */
+    int rooms;                  /* bit k: room k. 0: the place has a picture that looks the same */
+    int of;                     /* bit k: room k's entries move. 0: those of each room */
     short lines;                /* the height at the new place, one less than `h`: a line in the middle goes. 0: `h` */
 } ImageMove;
 
@@ -136,6 +154,19 @@ typedef struct
 /* Moves the images of the rooms with a level: 1, or 0 for one that `move`
  * does not have. With `some`, 0 for a move that has no image. */
 int move_images(const LinkRoom *room, int rooms, const ImageMove *move, int moves);
+
+/* An image that stays at its place, which is free in the blocks of more rooms */
+typedef struct
+{
+    short from;                 /* the room that has it */
+    int rooms;                  /* bit k: room k */
+    short x, y, w, h;           /* in words and lines of the block */
+    short clutX, clutY, colours;
+} SharedImage;
+
+/* Call it after move_images. A copy can go over an image that still has to move,
+ * and a block with a `base` starts again. */
+void share_images(const LinkRoom *room, const SharedImage *image, int images);
 
 /* A picture of the texture block that moves over itself, as the disc's
  * waterfalls do (PIPE3D_AnimateTerrainTextures). It is 64 texels wide, has 16

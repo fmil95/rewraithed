@@ -7,7 +7,8 @@
  * crosses the triggers (COLLIDE.c), finds the signals (SIGNAL.c), reads the
  * paths (SPLINE.c) and runs the scripts (EVENT.c). The stubs write what the
  * scripts do into a trace. */
-#include "uncut_lair_retreat.h"
+#include "../../src/uncut_lair_retreat.c"
+#include "../common/image_moves.h"
 #include "uncut_link.h"
 #include "../common/level_image.h"
 #include "Game/COLLIDE.h"
@@ -24,12 +25,14 @@ long COLLIDE_LineWithSignals(SVector *startPoint, SVector *endPoint, MultiSignal
 
 /* --- small rooms --- */
 
-enum { LAIR2, LAIR33, RETREAT6, RETREAT7, RETREAT8, TREAT10, ROOMS, LEVELS = RETREAT7 + 1 };
-
 static const char *const room_path[ROOMS] =
 {
     "\\kain2\\area\\lair\\bin\\lair2", "\\kain2\\area\\lair\\bin\\lair33", "\\kain2\\area\\retreat\\bin\\retreat6",
-    "\\kain2\\area\\retreat\\bin\\retreat7", "\\kain2\\area\\retreat\\bin\\retreat8", "\\kain2\\area\\treat\\bin\\treat10"
+    "\\kain2\\area\\retreat\\bin\\retreat7", "\\kain2\\area\\retreat\\bin\\retreat8", "\\kain2\\area\\treat\\bin\\treat10",
+    "\\kain2\\area\\retreat\\bin\\retreat1", "\\kain2\\area\\retreat\\bin\\retreat2", "\\kain2\\area\\retreat\\bin\\retreat3",
+    "\\kain2\\area\\retreat\\bin\\retreat4", "\\kain2\\area\\retreat\\bin\\retreat5", "\\kain2\\area\\treat\\bin\\treat11",
+    "\\kain2\\area\\treat\\bin\\treat12", "\\kain2\\area\\treat\\bin\\treat13", "\\kain2\\area\\treat\\bin\\treat14",
+    "\\kain2\\area\\retreat\\bin\\retreat9"
 };
 
 typedef struct
@@ -175,6 +178,63 @@ static void make_room(int room, const Shape *shape)
 static const unsigned char shaft_entry[1][ENTRY_SIZE] = { ENTRY(0, 0, 0, 63, 16, 254) };
 static const unsigned char retreat6_entry[2][ENTRY_SIZE] = { ENTRY(4, 0, 0, 0, 192, 255), ENTRY(1, 1, 0, 0, 0, 253) };
 static const unsigned char retreat7_entry[2][ENTRY_SIZE] = { ENTRY(4, 0, 0, 0, 192, 255), ENTRY(7, 2, 0, 0, -512, 0) };
+
+/* After these, one room has each picture that the builder moves or puts in more blocks */
+enum { ENTRIES = 80 };
+
+static struct
+{
+    unsigned char entry[ENTRIES][ENTRY_SIZE];
+    int rooms[ENTRIES];         /* the blocks that must have it */
+    int entries;
+} pictures[ROOMS];
+
+static void add_picture(int room, Picture p, int from)
+{
+    CHECK(pictures[room].entries < ENTRIES);
+    pictures[room].rooms[pictures[room].entries] = from;
+    put_picture(pictures[room].entry[pictures[room].entries++], &p, p.h);
+}
+
+static int first_of(int rooms)
+{
+    int room = 0;
+
+    while (!(rooms & (1 << room)))
+    {
+        room++;
+    }
+
+    return room;
+}
+
+static void make_pictures(void)
+{
+    int i;
+
+    memset(pictures, 0, sizeof(pictures));
+    memcpy(pictures[LAIR2].entry, shaft_entry, sizeof(shaft_entry));
+    memcpy(pictures[LAIR33].entry, shaft_entry, sizeof(shaft_entry));
+    memcpy(pictures[RETREAT6].entry, retreat6_entry, sizeof(retreat6_entry));
+    memcpy(pictures[RETREAT7].entry, retreat7_entry, sizeof(retreat7_entry));
+    pictures[LAIR2].entries = pictures[LAIR33].entries = 1;
+    pictures[RETREAT6].entries = pictures[RETREAT7].entries = 2;
+
+    for (i = 0; i < COUNT(moves); i++)
+    {
+        const ImageMove *m = &moves[i];
+
+        add_picture(first_of(m->of), (Picture){ m->x, m->y, m->w, m->h, m->mode, m->clutX, m->clutY, 0 }, m->rooms);
+    }
+
+    for (i = 0; i < COUNT(copies); i++)
+    {
+        const SharedImage *c = &copies[i];
+        int mode = (c->colours == 0) ? 2 : (c->colours == 256);
+
+        add_picture(c->from, (Picture){ c->x, c->y, c->w * (4 >> mode), c->h, mode, c->clutX, c->clutY, 0 }, c->rooms | (1 << c->from));
+    }
+}
 
 typedef struct
 {
@@ -344,9 +404,18 @@ static void make_blocks(void)
         blocks[LAIR33][254][16 + x] = (unsigned short)(x * 2 | (x << 5));
         blocks[RETREAT6][255][192 + x] = blocks[RETREAT7][255][192 + x] = (unsigned short)((x == 0) ? 0 : 0x8000 | (31 - x));
     }
-    for (x = 0; x < 256; x++)
+    for (room = 0; room < LEVELS; room++)
     {
-        blocks[RETREAT6][253][x] = (unsigned short)(0x8000 | (x >> 4) | ((x >> 4) + (x >> 6)) << 5);
+        for (y = 0; y < pictures[room].entries; y++)
+        {
+            const unsigned char *e = pictures[room].entry[y];
+            int clut = e[2] | (e[3] << 8);
+
+            for (x = 0; ((((e[6] | (e[7] << 8)) >> 7) & 3) == 1) && (x < 256); x++)
+            {
+                blocks[room][clut >> 6][(clut & 63) * 16 - BLOCK_W + x] = (unsigned short)(0x8000 | (x >> 4) | ((x >> 4) + (x >> 6)) << 5);
+            }
+        }
     }
     for (y = 0; y < 63; y++)
     {
@@ -360,18 +429,19 @@ static void make_blocks(void)
 
 static void make_images(void)
 {
-    static const Shape shape[LEVELS] =
-    {
-        { { 0 }, 0, shaft_entry, 1 }, { { 74, 76, 52 }, 1, shaft_entry, 1 },
-        { { 75, 77 }, 0, retreat6_entry, 2 }, { { 0 }, 0, retreat7_entry, 2 }
-    };
+    static const Shape doors[LEVELS] = { { { 0 } }, { { 74, 76, 52 }, 1 }, { { 75, 77 } } };
     int room;
 
     missing = cut = -1;
+    make_pictures();
     for (room = 0; room < LEVELS; room++)
     {
         drm_free(&rooms[room]);
-        make_room(room, &shape[room]);
+        Shape shape = doors[room];
+
+        shape.entry = pictures[room].entry;
+        shape.entries = pictures[room].entries;
+        make_room(room, &shape);
     }
     make_fan();
     make_cathedral();
@@ -444,8 +514,10 @@ static int build(char *report, size_t size)
 
 enum { UNIT_COUNT = LEVELS, INSTANCES = 4 };
 
+/* the builder that this test includes has these names too, for files */
+#define find_intro  find_game_intro
+#define find_event  find_game_event
 #include "../common/event_game.h"
-#include "../common/image_moves.h"
 
 static int voice_length(int number)
 {
@@ -500,8 +572,8 @@ static MultiSignal *crossed(int room, int x, int y, int from, int to)
     return (count == 1) ? list[0] : NULL;
 }
 
-/* portal `index` and both faces of its trigger, after the `drawn` faces */
-static void check_portal(int room, int drawn, int index, int num, const char *to)
+/* portal `index` and both faces of its trigger, after the drawn faces */
+static void check_portal(int room, int index, int num, const char *to)
 {
     Terrain *terrain = levels[room]->terrain;
     StreamUnitPortal *portal = &((StreamUnitPortal *)((long *)terrain->StreamUnits + 1))[index];
@@ -510,7 +582,7 @@ static void check_portal(int room, int drawn, int index, int num, const char *to
     CHECK((portal->MSignalID == num) && (strcmp(portal->tolevelname, to) == 0));
     for (i = 0; i < 2; i++)
     {
-        MultiSignal *signal = (MultiSignal *)((char *)terrain->signals + terrain->faceList[drawn + index * 2 + i].textoff);
+        MultiSignal *signal = (MultiSignal *)((char *)terrain->signals + terrain->faceList[pictures[room].entries + index * 2 + i].textoff);
 
         CHECK((signal->signalNum == num) && (signal->numSignals == 1) && (signal->signalList[0].id == SIGNAL_STREAM));
         CHECK(strcmp(signal->signalList[0].data.StreamLevel.toname, to) == 0);
@@ -522,10 +594,10 @@ static void check_link(void)
     StreamUnitPortal *portal;
 
     start_game("the link");
-    check_portal(LAIR33, 1, 0, 74, "retreat6,75");
-    check_portal(LAIR33, 1, 1, 76, "retreat6,77");
-    check_portal(RETREAT6, 2, 0, 75, "lair33,74");
-    check_portal(RETREAT6, 2, 1, 77, "lair33,76");
+    check_portal(LAIR33, 0, 74, "retreat6,75");
+    check_portal(LAIR33, 1, 76, "retreat6,77");
+    check_portal(RETREAT6, 0, 75, "lair33,74");
+    check_portal(RETREAT6, 1, 77, "lair33,76");
     CHECK(*(long *)levels[RETREAT6]->terrain->StreamUnits == 2);
     portal = (StreamUnitPortal *)((long *)levels[RETREAT6]->terrain->StreamUnits + 1);
     CHECK((portal->streamID == levels[LAIR33]->streamUnitID) && (portal[1].streamID == portal->streamID));
@@ -679,15 +751,15 @@ static void check_image(int room, int index, const unsigned char *before, unsign
     for (there = 0; there < ROOMS; there++)
     {
         const unsigned short *block = (const unsigned short *)(built[there][1].file + CRM_HEADER);
-        long wrong = 0;
+        long wrong = 0, texels = 0;
 
         if (!(from & (1u << there)))
         {
             continue;
         }
-        for (v = 0; v < 63; v++)
+        for (v = 0; v <= before[9] - before[1]; v++)
         {
-            for (u = 0; u < 63; u++)
+            for (u = 0; u <= before[4] - before[0]; u++, texels++)
             {
                 int old = colour_at(before, blocks[room][0], u, v), new = colour_at(after, block, u, v);
 
@@ -698,15 +770,24 @@ static void check_image(int room, int index, const unsigned char *before, unsign
                 }
             }
         }
-        CHECK(exact ? (wrong == 0) : (wrong < 63 * 63 * 3 / 2));    /* under half a step for each channel */
+        CHECK(exact ? (wrong == 0) : (wrong < texels * 3 / 2));    /* under half a step for each channel */
     }
 }
 
 static void check_textures(void)
 {
     start_game("the textures and the music");
-    CHECK(added == 9);
-    CHECK((memcmp(levels[LAIR33]->dynamicMusicName, "ml", 3) == 0) && (memcmp(levels[RETREAT7]->dynamicMusicName, "kn", 3) == 0));
+    CHECK(added == LEVELS + ROOMS - 1);     /* lair2 keeps its block */
+    CHECK(memcmp(levels[LAIR33]->dynamicMusicName, "ml", 3) == 0);
+    for (int room = LAIR33; room < LEVELS; room++)
+    {
+        CHECK(first_clash(moves, COUNT(moves), copies, COUNT(copies), room) < 0);
+        CHECK((room == LAIR33) || (memcmp(levels[room]->dynamicMusicName, "kn", 3) == 0));
+        for (int i = (room == LAIR33) ? 1 : (room <= RETREAT7) ? 2 : 0; i < pictures[room].entries; i++)
+        {
+            check_image(room, i, pictures[room].entry[i], pictures[room].rooms[i], !(pictures[room].entry[i][6] & 0x80) && !(pictures[room].entry[i][7] & 1));      /* 16 colours */
+        }
+    }
     check_image(LAIR33, 0, shaft_entry[0], 1 << LAIR33 | 1 << RETREAT6, 1);
     check_image(RETREAT6, 0, retreat6_entry[0], 1 << LAIR33 | 1 << RETREAT6 | 1 << RETREAT7, 1);
     check_image(RETREAT6, 1, retreat6_entry[1], 1 << LAIR33 | 1 << RETREAT6 | 1 << RETREAT7, 0);
@@ -725,7 +806,7 @@ static void no_file(int file) { missing = file; }
 static void short_textures(int room) { cut = room; }
 static void other_doorway(int num) { p16(&rooms[LAIR33], signals_of(LAIR33) + 40 + 4, num); }
 static void other_trigger(int num) { p16(&rooms[RETREAT6], signals_of(RETREAT6) + 12 + 4, num); }
-static void other_image(int bits) { rooms[RETREAT7].body[textures_of(RETREAT7) + 2] ^= bits; }
+static void other_image(int room) { rooms[room].body[textures_of(room) + 2] ^= 1; }
 static void other_depth(int bits) { rooms[RETREAT7].body[textures_of(RETREAT7) + 6] ^= bits; }
 static void own_event(int size) { point_at(&rooms[LAIR33], offsetof(Level, PuzzleInstances), append(&rooms[LAIR33], size)); }
 static void own_group(int id) { p16(&rooms[LAIR33], g32(&rooms[LAIR33], g32(&rooms[LAIR33], 0) + T_TREES) + 0x1A, id); }
@@ -752,8 +833,9 @@ static const Refusal refusals[] =
     { "textures of retreat8 that end early", short_textures, RETREAT8, NO_ROOM },
     { "another doorway in lair33", other_doorway, 78, NO_DOORWAY },
     { "another trigger in retreat6", other_trigger, 78, NO_DOORWAY },
-    { "another image in retreat7", other_image, 1, NO_IMAGE },
+    { "another image in retreat7", other_image, RETREAT7, NO_IMAGE },
     { "an image of retreat7 with more colours", other_depth, 0x80, NO_IMAGE },
+    { "another image in treat14", other_image, TREAT14, NO_IMAGE },
     { "an event in lair33", own_event, 4, NO_RIDE },
     { "a terrain group 2 in lair33", own_group, 2, NO_RIDE },
     { "no event 7 in lair2", other_fan, 8, NO_FAN },

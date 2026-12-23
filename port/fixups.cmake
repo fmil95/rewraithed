@@ -70,6 +70,20 @@ game_fixup(Game/STREAM.c
     FIND    "                STREAM_LoadLevel(text, stream, 1);\n            }\n        }\n    }\n}\n"
     REPLACE "                STREAM_LoadLevel(text, stream, 1);\n            }\n        }\n    }\n\n    port_preload_wait();\n}\n")
 
+# At a room change the texture block of the new room comes first, also when the
+# room itself is loaded already. port_block_wait (port/src/load_hooks.c) reads
+# the queue, so its head is not static. The wait comes after the game drops the
+# rooms that it does not need. One that the drive still reads must not come in.
+game_fixup(Game/GAMELOOP.c
+    FIND    "        STREAM_DumpLoadingObjects();\n\n        STREAM_LoadMainVram(gameTracker, baseAreaName, streamUnit);\n"
+    REPLACE "        STREAM_DumpLoadingObjects();\n\n        STREAM_NextLoadFromHead();\n\n        STREAM_LoadMainVram(gameTracker, baseAreaName, streamUnit);\n\n        STREAM_NextLoadAsNormal();\n")
+game_fixup(Game/GAMELOOP.c
+    FIND    "    PreloadAllConnectedUnits(streamUnit, &offset);\n"
+    REPLACE "    PreloadAllConnectedUnits(streamUnit, &offset);\n\n    port_block_wait();\n")
+game_fixup(Game/STRMLOAD.c
+    FIND    "static LoadQueueEntry *loadHead;\n"
+    REPLACE "LoadQueueEntry *loadHead;\n")
+
 # NULL read: blinking menu items (flashStart) pass NULL text on "off" frames.
 game_fixup(Game/MENU/MENU.c
     FIND    "    texLen = strlen(text);"
@@ -998,6 +1012,22 @@ endif()
 game_fixup(Game/REAVER.c
     FIND    "    if ((collideInfo->type0 == 1) && (collideInfo->type1 == 1))\n    {\n        switch (type)\n"
     REPLACE "    if ((collideInfo->type0 == 1) && (collideInfo->type1 == 1) &&\n        (!(((PhysObData *)instance->extraData)->Mode & 0x10) || (target != ((PhysObData *)instance->extraData)->throwingInstance)))\n    {\n        switch (type)\n")
+
+# A save has an object by its place in the room's list. A room that -uncut
+# replaces can have another object there, or a marker. A marker has no file, and
+# the game waits for that file without end. So the place must still have the
+# object that was saved.
+game_fixup(Game/INSTANCE.c
+    FIND    "    if (INSTANCE_FindWithID(intro->UniqueID) == 0)\n"
+    REPLACE "    if (((unsigned short)savedIntro->introOffset < level->numIntros) && (intro->UniqueID == savedIntro->introUniqueID) &&\n        (INSTANCE_FindWithID(intro->UniqueID) == 0))\n")
+
+# A room can be unloaded while its water moves (WATERMOVEZ, up to 8 seconds).
+# The game keeps it in the list of moving water, writes to the freed room and
+# crashes. So the water ends its move when the room's timers go. The game saves
+# the room after that, and Raziel finds the water at its new height.
+game_fixup(Game/EVENT.c
+    FIND    "            EVENT_RemoveTimer(&eventTimerArray[i]);\n        }\n    }\n}\n"
+    REPLACE "            EVENT_RemoveTimer(&eventTimerArray[i]);\n        }\n    }\n\n    for (i = 0; i < 5; i++)\n    {\n        WaterLevelProcess *water = &WaterLevelArray[i];\n\n        if ((water->flags & 0x1) && (water->streamUnit == stream))\n        {\n            water->bspTree->localOffset.z = water->zValueTo;\n\n            if ((water->flags & 0x2))\n            {\n                stream->level->waterZLevel = water->oldWaterZ - water->oldGlobalOffset + stream->level->terrain->BSPTreeArray->globalOffset.z + water->zValueTo;\n                stream->level->terrain->UnitChangeFlags |= 0x1;\n            }\n\n            water->flags = 0;\n        }\n    }\n}\n")
 
 # -uncut: the forges' scenes speak only at the first forge Raziel imbues a
 # reaver in (port_uncut_forge_voice, uncut_content.c); a skipped voice is -1.
