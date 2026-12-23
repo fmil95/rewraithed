@@ -1483,7 +1483,7 @@ static void built_twice(void)
     long list = (long)get32(im->body + offsetof(Level, PuzzleInstances));
 
     scene(im, -7, NULL, 0, nothing, COUNT(nothing));
-    pointer(im, list + 4 + 2 * 4, im->events[im->eventCount - 1]);     /* in event -5's place, which the builder does not read */
+    put32(im->body + list + 4 + 2 * 4, (unsigned long)im->events[im->eventCount - 1]);     /* in event -5's place, which the builder does not read */
 }
 
 /* the briefing's event has one object less than its script names */
@@ -1532,8 +1532,8 @@ int main(void)
         check_refusal("under1's hint lacks an end of a block", lacking_hint, REFUSAL);
     }
     check_refusal("nighta4's marker has no sound data", no_sound_data, REFUSAL);
-    check_refusal("chrono1 has -1 sound markers", negative_markers, REFUSAL);
-    check_refusal("chrono1 has more sound markers than bytes", too_many_markers, REFUSAL);
+    check_refusal("chrono1 has -1 sound markers", negative_markers, "\\kain2\\area\\chrono\\bin\\chrono1.drm isn't on the disc as expected");
+    check_refusal("chrono1 has more sound markers than bytes", too_many_markers, "\\kain2\\area\\chrono\\bin\\chrono1.drm isn't on the disc as expected");
     check_refusal("nighta4.snf has no header", short_dumah_ids, REFUSAL);
     check_refusal("a wave is larger than nighta4.smf", wave_outside, REFUSAL);
     for (int u = 0; u < UNIT_COUNT; u++)

@@ -14,9 +14,12 @@
 #include "Game/LOAD3D.h"
 #include "port/cd_drive.h"
 #include "uncut_forges.h"
+#include "uncut_huba16.h"
 #include "uncut_kain2.h"
 #include "uncut_lair_retreat.h"
 #include "uncut_lost_music.h"
+#include "uncut_monster_clip.h"
+#include "uncut_routes.h"
 #include "uncut_spirit_cast.h"
 #include "uncut_turel_scene.h"
 
@@ -404,12 +407,11 @@ static void build_unit_directories(void)
 
 /* --- the Spirit Glyph's icon (-uncut, uncut_spirit.c) ---
  * The menu draws it from the eighth cell of the glyph icon sheet, an unused
- * swirl on the July disc. -uncut requires the April 14, 1999 prototype's
- * disc in the proto folder (port/shared/proto_disc.c, pc_main.c). That cell
- * and its palette are replaced by the Spirit Glyph's icon from April's
- * sheet (its fifth cell), and the sheet is served as a mods file. A
- * glphicon.crm in the mods folder comes first. The same as
- * tools/uncut_spirit_icon.py. */
+ * swirl. -uncut requires the April 14, 1999 prototype's disc in the proto
+ * folder (port/shared/proto_disc.c, pc_main.c). That cell and its palette are
+ * replaced by the Spirit Glyph's icon from April's sheet (its fifth cell), and
+ * the sheet is served as a mods file. A glphicon.crm in the mods folder comes
+ * first. The same as tools/uncut_spirit_icon.py. */
 #include "settings.h"
 #include "proto_disc.h"
 
@@ -420,12 +422,12 @@ int port_has_flag(const char *name);  /* pc_main.c */
 #define ICON_HEADER         36      /* file header and the image block's */
 #define ICON_ROW            32      /* 64 4-bit texels, or a 16-colour palette */
 #define ICON_CELL_ROWS      31
-#define ICON_JULY_SWIRL     7
+#define ICON_SWIRL          7
 #define ICON_APRIL_SPIRIT   4
 
-/* a file of the July disc's BIGFILE.DAT by hash, before the loader has read
+/* a file of the running game's BIGFILE.DAT by hash, before the loader has read
  * its directories: every directory is searched */
-static unsigned char *read_july_file(long hash, long *size)
+static unsigned char *read_disc_file(long hash, long *size)
 {
     unsigned char word[4];
     unsigned char *dirs;
@@ -490,9 +492,9 @@ static void add_proto_assets(void)
 {
     char image[600];
     char problem[700];
-    unsigned char *july;
+    unsigned char *sheet;
     unsigned char *april;
-    long julySize = 0;
+    long sheetSize = 0;
     long aprilSize = 0;
 
     if (!port_has_flag("-uncut") || have_mod_file(ICON_SHEET))
@@ -500,30 +502,30 @@ static void add_proto_assets(void)
         return;
     }
 
-    if (!proto_disc_locate(image, sizeof(image), problem, sizeof(problem)))
+    if (!proto_disc_locate(PROTO_DISC_APRIL, image, sizeof(image), problem, sizeof(problem)))
     {
         printf("[rewraithed] -uncut: no Spirit Glyph icon: %s\n", problem);
         return;
     }
 
-    july = read_july_file(LOAD_HashName(ICON_SHEET), &julySize);
+    sheet = read_disc_file(LOAD_HashName(ICON_SHEET), &sheetSize);
     april = proto_disc_read(image, ICON_SHEET, &aprilSize);
 
-    if (icon_sheet_ok(july, julySize) && icon_sheet_ok(april, aprilSize))
+    if (icon_sheet_ok(sheet, sheetSize) && icon_sheet_ok(april, aprilSize))
     {
-        memcpy(july + ICON_HEADER + ICON_JULY_SWIRL * ICON_CELL_ROWS * ICON_ROW,
+        memcpy(sheet + ICON_HEADER + ICON_SWIRL * ICON_CELL_ROWS * ICON_ROW,
             april + ICON_HEADER + ICON_APRIL_SPIRIT * ICON_CELL_ROWS * ICON_ROW, ICON_CELL_ROWS * ICON_ROW);
-        memcpy(july + ICON_HEADER + (255 - ICON_JULY_SWIRL) * ICON_ROW,
+        memcpy(sheet + ICON_HEADER + (255 - ICON_SWIRL) * ICON_ROW,
             april + ICON_HEADER + (255 - ICON_APRIL_SPIRIT) * ICON_ROW, ICON_ROW);
 
-        add_mod_data(ICON_SHEET, july, julySize, "the Spirit Glyph icon from the April prototype");
+        add_mod_data(ICON_SHEET, sheet, sheetSize, "the Spirit Glyph icon from the April prototype");
     }
     else
     {
         printf("[rewraithed] -uncut: no Spirit Glyph icon: the glyph icon sheets are not as expected\n");
     }
 
-    free(july);
+    free(sheet);
     free(april);
 }
 
@@ -771,7 +773,7 @@ static unsigned char *lair_retreat_read(void *ctx, const char *path, long *size)
 {
     unsigned char *data = lost_music_read(ctx, path, size);
 
-    return (data != NULL) ? data : read_july_file(LOAD_HashName((char *)path), size);
+    return (data != NULL) ? data : read_disc_file(LOAD_HashName((char *)path), size);
 }
 
 static void lair_retreat_add(void *ctx, const char *path, const unsigned char *data, long size)
@@ -950,6 +952,20 @@ static void add_uncut_lost_units(void)
     printf("[rewraithed] -uncut: the Lost Levels' own units, from %s\n", folder);
 }
 
+/* 1 with -uncut and no earlier areas chosen. port_earlier_areas_on is not the
+ * same: it is 0 when the Lost Levels are chosen. */
+static int uncut_disc_areas(void)
+{
+    const char *earlier = port_arg("-earlierareas");
+
+    if (earlier == NULL)
+    {
+        earlier = port_settings.earlierAreas;
+    }
+
+    return port_has_flag("-uncut") && ((earlier == NULL) || (earlier[0] == '\0'));
+}
+
 /* -uncut: the Fire Forge (the disc's aluka47, which the Water Forge
  * replaces) as huba12 behind huba11's doorway to huba18, made from the disc
  * (uncut_forges.c); it borrows aluka47's directory. Not with earlier
@@ -957,7 +973,7 @@ static void add_uncut_lost_units(void)
 static unsigned char *fire_forge_read(void *ctx, const char *path, long *size)
 {
     (void)ctx;
-    return read_july_file(LOAD_HashName((char *)path), size);
+    return read_disc_file(LOAD_HashName((char *)path), size);
 }
 
 static void fire_forge_add(void *ctx, const char *path, const unsigned char *data, long size)
@@ -968,15 +984,9 @@ static void fire_forge_add(void *ctx, const char *path, const unsigned char *dat
 
 static void add_uncut_fire_forge(void)
 {
-    const char *earlier = port_arg("-earlierareas");
     char report[256];
 
-    if (earlier == NULL)
-    {
-        earlier = port_settings.earlierAreas;
-    }
-
-    if (!port_has_flag("-uncut") || ((earlier != NULL) && (earlier[0] != '\0')))
+    if (!uncut_disc_areas())
     {
         return;
     }
@@ -1012,7 +1022,7 @@ static unsigned char *sunlight_forge_read(void *ctx, const char *path, long *siz
 
     if (_strnicmp(path, lost, sizeof(lost) - 1) != 0)
     {
-        return read_july_file(LOAD_HashName((char *)path), size);
+        return read_disc_file(LOAD_HashName((char *)path), size);
     }
 
     lost_levels_folder(file, sizeof(file));
@@ -1029,15 +1039,9 @@ static void sunlight_forge_add(void *ctx, const char *path, const unsigned char 
 
 static void add_uncut_sunlight_forge(void)
 {
-    const char *earlier = port_arg("-earlierareas");
     char report[256];
 
-    if (earlier == NULL)
-    {
-        earlier = port_settings.earlierAreas;
-    }
-
-    if (!port_has_flag("-uncut") || ((earlier != NULL) && (earlier[0] != '\0')) || !lost_levels_ready())
+    if (!uncut_disc_areas() || !lost_levels_ready())
     {
         return;
     }
@@ -1052,7 +1056,7 @@ static void add_uncut_sunlight_forge(void)
 }
 
 /* -uncut: huba16's health upgrade on its ledge, with the scene every health
- * upgrade has (uncut_forges.c), made from the disc. Not with earlier areas,
+ * upgrade has (uncut_huba16.c), made from the disc. Not with earlier areas,
  * which have their own huba16. */
 static void huba16_add(void *ctx, const char *path, const unsigned char *data, long size)
 {
@@ -1062,15 +1066,9 @@ static void huba16_add(void *ctx, const char *path, const unsigned char *data, l
 
 static void add_uncut_huba16(void)
 {
-    const char *earlier = port_arg("-earlierareas");
     char report[256];
 
-    if (earlier == NULL)
-    {
-        earlier = port_settings.earlierAreas;
-    }
-
-    if (!port_has_flag("-uncut") || ((earlier != NULL) && (earlier[0] != '\0')))
+    if (!uncut_disc_areas())
     {
         return;
     }
@@ -1096,15 +1094,9 @@ static void kain2_add(void *ctx, const char *path, const unsigned char *data, lo
 
 static void add_uncut_kain2(void)
 {
-    const char *earlier = port_arg("-earlierareas");
     char report[256];
 
-    if (earlier == NULL)
-    {
-        earlier = port_settings.earlierAreas;
-    }
-
-    if (!port_has_flag("-uncut") || ((earlier != NULL) && (earlier[0] != '\0')))
+    if (!uncut_disc_areas())
     {
         return;
     }
@@ -1134,7 +1126,7 @@ static unsigned char *turel_read(void *ctx, const char *path, long *size)
     data = read_whole_file(file, size);
 
     /* the sound banks and the units that give sounds are the disc's */
-    return (data != NULL) ? data : read_july_file(LOAD_HashName((char *)path), size);
+    return (data != NULL) ? data : read_disc_file(LOAD_HashName((char *)path), size);
 }
 
 static void turel_add(void *ctx, const char *path, const unsigned char *data, long size)
@@ -1161,39 +1153,47 @@ static void add_uncut_turel(void)
     printf("[rewraithed] -uncut: Turel's fight, %s\n", report);
 }
 
-/* -uncut: Raziel's Spirit Glyph cast as one more keylist of the disc's
- * raziel.drm (uncut_spirit_cast.c), from the April disc in the proto
- * folder. A raziel.drm in the mods folder comes first. Without the keylist,
- * the Spirit Glyph is off (uncut_spirit.c). */
+/* -uncut: two objects of the disc get one more keylist from the April disc. They
+ * are the Spirit Glyph's cast (uncut_spirit_cast.c) and the arms of a possessed
+ * Turelim at a lever (uncut_monster_clip.c). An object in the mods folder comes
+ * first. Without the cast, the Spirit Glyph is off (uncut_spirit.c). Without the
+ * arms, he works a lever as he stands. */
 static unsigned char *april_read(void *ctx, const char *path, long *size)
 {
     return proto_disc_read((const char *)ctx, path, size);
 }
 
-static void spirit_cast_add(void *ctx, const char *path, const unsigned char *data, long size)
+static void april_clip_add(void *ctx, const char *path, const unsigned char *data, long size)
 {
     (void)ctx;
-    add_mod_data(path, data, size, "-uncut's Spirit Glyph cast");
+    add_mod_data(path, data, size, "-uncut's animation");
 }
 
-static void add_uncut_spirit_cast(void)
+static void add_uncut_april_clips(void)
 {
+    static const struct
+    {
+        const char *path;
+        int (*build)(UncutReadFile readMain, UncutReadFile readApril, UncutAddFile add, void *ctx, char *report, size_t reportSize);
+        const char *made, *off;
+    } clip[] =
+    {
+        { UNCUT_RAZIEL_DRM, uncut_spirit_cast_anim, "the Spirit Glyph's cast, ", "the Spirit Glyph is off: " },
+        { UNCUT_MORLOCK_DRM, uncut_monster_clip, "", "" }
+    };
     char image[600];
     char report[700];
+    int i, made;
 
-    if (!port_has_flag("-uncut") || have_mod_file(UNCUT_RAZIEL_DRM))
+    for (i = 0; port_has_flag("-uncut") && (i < (int)(sizeof(clip) / sizeof(clip[0]))); i++)
     {
-        return;
+        if (!have_mod_file(clip[i].path))
+        {
+            made = proto_disc_locate(PROTO_DISC_APRIL, image, sizeof(image), report, sizeof(report)) &&
+                clip[i].build(fire_forge_read, april_read, april_clip_add, image, report, sizeof(report));
+            printf("[rewraithed] -uncut: %s%s\n", made ? clip[i].made : clip[i].off, report);
+        }
     }
-
-    if (!proto_disc_locate(image, sizeof(image), report, sizeof(report)) ||
-        !uncut_spirit_cast_anim(fire_forge_read, april_read, spirit_cast_add, image, report, sizeof(report)))
-    {
-        printf("[rewraithed] -uncut: the Spirit Glyph is off: %s\n", report);
-        return;
-    }
-
-    printf("[rewraithed] -uncut: the Spirit Glyph's cast, %s\n", report);
 }
 
 /* For LOAD_ChangeDirectoryByID: the index in the directory table that stands
@@ -1313,6 +1313,63 @@ static int load_mod_file(ModFile *m)
     return 1;
 }
 
+/* -uncut: the snow canyon leads to the Smokestack, and Dumah's area to the
+ * Oracle's Cave (uncut_routes.c). The files are those of the disc, the Lost
+ * Levels and the two prototypes. Not with earlier areas, as the Fire Forge. */
+static unsigned char *routes_read(void *ctx, const char *build, const char *path, long *size)
+{
+    char (*image)[600] = ctx;
+    unsigned char *data;
+
+    if (build != NULL)
+    {
+        return proto_disc_read(image[(strcmp(build, APRIL) == 0) ? PROTO_DISC_APRIL : PROTO_DISC_FEBRUARY], path, size);
+    }
+
+    data = read_disc_file(LOAD_HashName((char *)path), size);
+
+    return (data != NULL) ? data : lost_music_read(NULL, path, size);
+}
+
+static void routes_add(void *ctx, const char *path, const unsigned char *data, long size)
+{
+    (void)ctx;
+    add_mod_data(path, data, size, "-uncut's ways to the Smokestack and the Oracle's Cave");
+}
+
+static void add_uncut_routes(void)
+{
+    static const char *const unit[] = { "adda1", "adda2" };
+    char report[700];
+    char image[PROTO_DISC_COUNT][600];
+    int i, found = 1;
+
+    if (!uncut_disc_areas())
+    {
+        return;
+    }
+
+    for (i = 0; found && (i < PROTO_DISC_COUNT); i++)
+    {
+        found = proto_disc_locate(i, image[i], sizeof(image[i]), report, sizeof(report));
+    }
+
+    if (!found || !uncut_routes(routes_read, routes_add, image, report, sizeof(report)))
+    {
+        printf("[rewraithed] -uncut: no way to the Smokestack: %s\n", report);
+        return;
+    }
+
+    for (i = 0; (i < 2) && (new_unit_count < MAX_NEW_UNITS); i++)     /* they borrow the directory of the room that adda1 takes the place of */
+    {
+        snprintf(new_unit_name[new_unit_count], 16, "%s", unit[i]);
+        snprintf(new_unit_source[new_unit_count], 16, "%s", "nightb11");
+        new_unit_count++;
+    }
+
+    printf("[rewraithed] -uncut: %s\n", report);
+}
+
 /* --- mod folders (the launcher's Mods window, port/shared/mod_folders.h) ---
  * The mods folder's folders with a mod.ini that [Mods] turns on, in the
  * window's order (folder names alphabetically), each before the next and
@@ -1371,6 +1428,7 @@ void LOAD_InitCdLoader(char *bigFileName, char *voiceFileName)
         add_uncut_sunlight_forge();
         add_uncut_huba16();
         add_uncut_kain2();
+        add_uncut_routes();
         add_uncut_turel();
         add_uncut_lost_files();
         add_earlier_areas();
@@ -1378,7 +1436,7 @@ void LOAD_InitCdLoader(char *bigFileName, char *voiceFileName)
         add_mod_folders();
         port_scan_mods_folder(add_mod_file, NULL);
         add_proto_assets();
-        add_uncut_spirit_cast();
+        add_uncut_april_clips();
 
         for (i = 0; i < mod_count; i++)
         {

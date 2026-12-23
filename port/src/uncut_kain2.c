@@ -26,7 +26,7 @@
 #define ELDER_UNIT      "under1"
 #define ARIEL_UNIT      "pillars1"
 
-/* lost_levels.c, NEW_UNIQUE_ID: 6450 to 6467 are taken (uncut_forges.c).
+/* lost_levels.c, NEW_UNIQUE_ID: 6450 to 6467 are taken (uncut_forges.c, uncut_huba16.c).
  * The six cameras of kain2_fight have the IDs from CAMERA_ID. */
 enum
 {
@@ -580,7 +580,7 @@ int uncut_kain2(UncutReadFile read, UncutAddFile add, void *ctx, char *report, s
         size[i] = 0;
         in[i] = read(ctx, path[i], &size[i]);
 
-        if ((in[i] == NULL) || ((i < LEVELS) && !drm_load(&d[i], in[i], size[i])))
+        if ((in[i] == NULL) || ((i < LEVELS) && !level_load(&d[i], in[i], size[i])))
         {
             snprintf(report, reportSize, "%s isn't on the disc as expected", path[i]);
             goto done;

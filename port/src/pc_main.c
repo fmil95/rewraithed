@@ -9,6 +9,7 @@
 #include "PsyX/PsyX_public.h"
 #include "settings.h"
 #include "proto_disc.h"
+#include "lost_levels.h"
 #include "port/gpu_hooks.h"
 
 extern void PsyX_CDFS_Init(const char *imageFileName, int track, int sectorSize);
@@ -332,16 +333,39 @@ int main(int argc, char **argv)
         port_start_logging();
     }
 
-    /* -uncut requires the April 14, 1999 prototype's disc in the proto
-     * folder: the Spirit Glyph's cast and icon come from it. */
+#ifdef VERSION_JLY14
+    /* The cut content goes into the retail game. */
     if (port_has_flag("-uncut"))
     {
-        char image[600];
-        char problem[700];
+        printf("[rewraithed] -uncut is off, it needs the Retail version of the game\n");
+        drop_flag("-uncut");
+        argc = port_argc;
+    }
+#endif
 
-        if (!proto_disc_locate(image, sizeof(image), problem, sizeof(problem)))
+    /* -uncut requires the prototypes' discs in the proto folder. February's has
+     * the snow canyon and its caves. April's has the Spirit Glyph's cast and
+     * icon, and the way to the Oracle's Cave. It also requires the Lost Levels,
+     * which have the Smokestack. */
+    if (port_has_flag("-uncut"))
+    {
+        int disc;
+
+        for (disc = 0; disc < PROTO_DISC_COUNT; disc++)
         {
-            printf("[rewraithed] -uncut is off: %s\n", problem);
+            char problem[700];
+
+            if (!proto_disc_locate(disc, NULL, 0, problem, sizeof(problem)))
+            {
+                printf("[rewraithed] -uncut is off, it needs the %s prototype: %s\n", proto_disc_name(disc), problem);
+                drop_flag("-uncut");
+                argc = port_argc;
+            }
+        }
+
+        if (!lost_levels_ready())
+        {
+            printf("[rewraithed] -uncut is off, it needs the Lost Levels: Load Lost Levels in the launcher\n");
             drop_flag("-uncut");
             argc = port_argc;
         }

@@ -342,7 +342,7 @@ static int intro_music(Drm *d)
 /* the disc's cameras of the flood (event 6), and its marker at the height of the pit's floor */
 enum { FLOOD_CAMERA_ID = 983, FLOOD_TARGET_ID, CEILING_CAMERA_ID, CEILING_TARGET_ID, WATER_MARKER_ID };
 
-/* lost_levels.c, NEW_UNIQUE_ID: 6450 to 6482 are taken (uncut_forges.c,
+/* lost_levels.c, NEW_UNIQUE_ID: 6450 to 6482 are taken (uncut_forges.c, uncut_huba16.c,
  * defiance_level.c, uncut_kain2.c) */
 enum
 {
@@ -1029,7 +1029,7 @@ int uncut_turel_scene(UncutReadFile read, UncutAddFile add, void *ctx, char *rep
 
         if (ok && (i < OBJECT))
         {
-            ok = drm_load(&d[i], in[i], size[i]) && set_music(&d[i]) && ((i != ARENA) || intro_music(&d[i]));
+            ok = level_load(&d[i], in[i], size[i]) && set_music(&d[i]) && ((i != ARENA) || intro_music(&d[i]));
         }
 
         if (ok && (i == OBJECT))
@@ -1044,7 +1044,7 @@ int uncut_turel_scene(UncutReadFile read, UncutAddFile add, void *ctx, char *rep
 
         if (ok && (i >= DONOR) && ((i - DONOR) % 3 == 0))
         {
-            ok = drm_load(&donor[(i - DONOR) / 3].level, in[i], size[i]);
+            ok = level_load(&donor[(i - DONOR) / 3].level, in[i], size[i]);
         }
 
         if (!ok)
