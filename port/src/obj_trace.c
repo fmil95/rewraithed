@@ -9,6 +9,9 @@
  * instance list. -objtrace <distance> or REWRAITHED_OBJTRACE=<distance> sets
  * how near (default 2000).
  *
+ * During a shift to the spectral realm it also logs each push block's ground
+ * test (port_obj_trace_shift).
+ *
  * Called once a frame from port_DrawOTag (gpu_hooks.c).
  */
 #include <stdio.h>
@@ -241,4 +244,25 @@ void port_obj_trace(void)
     }
 
     fflush(stdout);
+}
+
+/* A push block during a shift to the spectral realm (PHYSOBS.c moves it to the
+ * ground that its line test finds): once per frame, with what is under it.
+ * `reach`: how far down the ground is, 1280 if there is none. */
+void port_obj_trace_shift(Instance *block, PCollideInfo *ground, int reach)
+{
+    Instance *player = gameTrackerX.playerInstance;
+    Instance *under = ((ground->type == 2) || (ground->type == 5)) ? ground->inst : NULL;
+
+    if (!port_obj_trace_on() || (player == NULL) || !is_near(block, player, near_distance()))
+    {
+        return;
+    }
+
+    printf("[shift] frame %d morph %d timeMult %ld block %ld z %d rest %d mode %lx attached %ld | ground type %d "
+        "id %ld reach %d speed %ld | Raziel z %d attached %ld\n", frame, (int)gameTrackerX.gameData.asmData.MorphTime,
+        (long)gameTrackerX.timeMult, (long)block->introUniqueID, block->position.z,
+        ((PhysObData *)block->extraData)->pz, (long)((PhysObData *)block->extraData)->Mode, (long)block->attachedID,
+        ground->type, (under != NULL) ? (long)under->introUniqueID : 0, reach, (long)block->zVel, player->position.z,
+        (long)player->attachedID);
 }

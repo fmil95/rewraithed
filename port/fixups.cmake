@@ -1795,6 +1795,12 @@ game_fixup(Game/COLLIDE.c
     FIND    "        SVECTOR *lNormal; \n        Instance *inst1;\n"
     REPLACE "        SVECTOR lNormal;\n        Instance *inst1;\n")
 
+# -objtrace: what a block's ground test finds on each frame of a plane shift, and the
+# speed that it gives the block (port/src/obj_trace.c).
+game_fixup(Game/PHYSOBS.c
+    FIND    "                instance->zVel = -len;\n"
+    REPLACE "                instance->zVel = -len;\n\n                {\n                    extern void port_obj_trace_shift(Instance *block, PCollideInfo *ground, int reach);\n\n                    port_obj_trace_shift(instance, &CInfo, (Old.vz - New.vz) - 320);\n                }\n")
+
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     include("${PORT_DIR}/linux/fixups.cmake")
 endif()
