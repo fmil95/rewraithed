@@ -14,6 +14,7 @@
 #include "uncut_lair_retreat.h"
 #include "uncut_lost_music.h"
 #include "uncut_monster_clip.h"
+#include "uncut_reaver_icons.h"
 #include "uncut_routes.h"
 #include "uncut_spirit_cast.h"
 #include "uncut_turel_scene.h"
@@ -155,6 +156,11 @@ static int monster_clip(UncutReadFile read, UncutAddFile add, void *ctx, char *r
     return uncut_monster_clip(read, read_april, add, ctx, report, size);
 }
 
+static int reaver_icons(UncutReadFile read, UncutAddFile add, void *ctx, char *report, size_t size)
+{
+    return uncut_reaver_icons(read, read_april, add, ctx, report, size);
+}
+
 static int lost_music(UncutReadFile read, UncutAddFile add, void *ctx, char *report, size_t size)
 {
     (void)ctx;
@@ -182,7 +188,8 @@ static const struct
     { "the Spirit Forge", spirit_forge, NULL },
     { "the Lost Levels' music", lost_music, read_lost },
     { "the Spirit Glyph's cast", spirit_cast, read_disc },
-    { "a possessed Turelim's arms", monster_clip, read_disc }
+    { "a possessed Turelim's arms", monster_clip, read_disc },
+    { "April's pictures of the Reavers", reaver_icons, read_disc }
 };
 
 typedef struct

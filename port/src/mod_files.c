@@ -20,6 +20,7 @@
 #include "uncut_lair_retreat.h"
 #include "uncut_lost_music.h"
 #include "uncut_monster_clip.h"
+#include "uncut_reaver_icons.h"
 #include "uncut_routes.h"
 #include "uncut_spirit_cast.h"
 #include "uncut_turel_scene.h"
@@ -1161,11 +1162,12 @@ static void add_uncut_turel(void)
     printf("[rewraithed] -uncut: Turel's fight, %s\n", report);
 }
 
-/* -uncut: two objects of the disc get one more keylist from the April disc. They
- * are the Spirit Glyph's cast (uncut_spirit_cast.c) and the arms of a possessed
- * Turelim at a lever (uncut_monster_clip.c). An object in the mods folder comes
- * first. Without the cast, the Spirit Glyph is off (uncut_spirit.c). Without the
- * arms, he works a lever as he stands. */
+/* -uncut: three objects of the disc get something from the April disc. They are the
+ * Spirit Glyph's cast (uncut_spirit_cast.c), the arms of a possessed Turelim at a
+ * lever (uncut_monster_clip.c) and the pictures of the Reavers
+ * (uncut_reaver_icons.c). An object in the mods folder comes first. Without the
+ * cast, the Spirit Glyph is off (uncut_spirit.c). Without the arms, he works a lever
+ * as he stands. */
 static unsigned char *april_read(void *ctx, const char *path, long *size)
 {
     return proto_disc_read((const char *)ctx, path, size);
@@ -1174,7 +1176,7 @@ static unsigned char *april_read(void *ctx, const char *path, long *size)
 static void april_clip_add(void *ctx, const char *path, const unsigned char *data, long size)
 {
     (void)ctx;
-    add_mod_data(path, data, size, "-uncut's animation");
+    add_mod_data(path, data, size, "-uncut's object");
 }
 
 static void add_uncut_april_clips(void)
@@ -1187,7 +1189,8 @@ static void add_uncut_april_clips(void)
     } clip[] =
     {
         { UNCUT_RAZIEL_DRM, uncut_spirit_cast_anim, "the Spirit Glyph's cast, ", "the Spirit Glyph is off: " },
-        { UNCUT_MORLOCK_DRM, uncut_monster_clip, "", "" }
+        { UNCUT_MORLOCK_DRM, uncut_monster_clip, "", "" },
+        { UNCUT_SREAVR_DRM, uncut_reaver_icons, "", "" }
     };
     char image[600];
     char report[700];

@@ -8,22 +8,15 @@
 #include "Game/MONSTER/MONLIB.h"
 
 #include "uncut_monster_clip.h"
-#include "../common/check.h"
+#include "../common/object_files.h"
 
 #include <stddef.h>
-#include <string.h>
 
 enum { SEGMENTS = 37, CLIPS = 4, ROWS = 5, EMPTY_ROW = 3, DATA = 40 };
 enum { APRIL_CLIP = 2, APRIL_ROW = 1 };
 
-static unsigned char *file[2], *served;         /* the disc's and April's */
-static long size[2], servedSize;
-
-static void point_at(Drm *d, long at, long target)
-{
-    p32(d, at, target);
-    add_reloc(d, at);
-}
+static unsigned char *served;
+static long servedSize;
 
 /* April's MonsterAttributes have a number more in front of the lists. */
 static void make_object(int april, int segments, int fx)
@@ -85,40 +78,24 @@ static void make_object(int april, int segments, int fx)
         row->index[1] = row->index[2] = -1;
     }
 
-    CHECK(!d.bad);
-    free(file[april]);
-    file[april] = drm_save(&d, &size[april]);
-    drm_free(&d);
+    save_object(&d, april);
 }
 
-static unsigned char *copy_of(int which, const char *path, long *length)
+static unsigned char *read_file(int which, const char *path, long *length)
 {
-    unsigned char *copy;
-
     CHECK(strcmp(path, UNCUT_MORLOCK_DRM) == 0);
 
-    if (file[which] == NULL)
-    {
-        return NULL;
-    }
-
-    copy = malloc((size_t)size[which]);
-    memcpy(copy, file[which], (size_t)size[which]);
-    *length = size[which];
-
-    return copy;
+    return copy_of(file[which], size[which], length);
 }
 
-static unsigned char *read_main(void *ctx, const char *path, long *length) { (void)ctx; return copy_of(0, path, length); }
-static unsigned char *read_april(void *ctx, const char *path, long *length) { (void)ctx; return copy_of(1, path, length); }
+static unsigned char *read_main(void *ctx, const char *path, long *length) { (void)ctx; return read_file(DISC, path, length); }
+static unsigned char *read_april(void *ctx, const char *path, long *length) { (void)ctx; return read_file(APRIL, path, length); }
 
 static void add_file(void *ctx, const char *path, const unsigned char *data, long length)
 {
     (void)ctx;
     CHECK((served == NULL) && (strcmp(path, UNCUT_MORLOCK_DRM) == 0));
-    served = malloc((size_t)length);
-    memcpy(served, data, (size_t)length);
-    servedSize = length;
+    served = copy_of(data, length, &servedSize);
 }
 
 static int build(void)
@@ -209,9 +186,7 @@ static void test_refusals(void)
             d.body[roles + ((i == 0) ? MONSTER_ANIM_FLIPSWITCH : MONSTER_ANIM_SHOVE)] = (unsigned char)((i == 0) ? 1 : -1);
         }
 
-        free(file[i == 2]);
-        file[i == 2] = drm_save(&d, &size[i == 2]);
-        drm_free(&d);
+        save_object(&d, i == 2);
         CHECK(!build());
     }
 
@@ -221,9 +196,7 @@ static void test_refusals(void)
     CHECK(drm_load(&d, file[0], size[0]));
     p16(&d, offsetof(Object, numAnims), -32768);
     append(&d, 200000);
-    free(file[0]);
-    file[0] = drm_save(&d, &size[0]);
-    drm_free(&d);
+    save_object(&d, DISC);
     CHECK(!build());
 
     scenario = "a pointer's place outside the file";

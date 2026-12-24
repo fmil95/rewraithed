@@ -236,11 +236,11 @@ static void test_reaver(int rules)
     CollideReaverProjectile(&shot, &gameTrackerX);
     CHECK((got.reaverHits == 1) && (got.reaverPower == 0x20));
 
-    /* the disc has no record for the Water Reaver's */
+    /* the disc has no record for the Water Reaver's, which is only in -uncut */
     hit(&raziel, WATER, 0);
     looks[WATER].weapon = NULL;
     CollideReaverProjectile(&shot, &gameTrackerX);
-    CHECK((got.reaverHits == 1) && (got.reaverPower == 0x10) && (got.hits == 0));
+    CHECK((got.reaverHits == uncut) && (got.reaverPower == (uncut ? 0x10 : 0)) && (got.hits == 0));
 }
 
 static void test_enemies_shot(int rules)

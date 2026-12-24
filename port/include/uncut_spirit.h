@@ -30,6 +30,7 @@ long port_uncut_spirit_broadcast(int dist, int old_dist, int radius, int radius_
 
 /* the victims (MONMSG.c, MONSTER.c, MONLIB.c, SOUL.c, aluka.c) */
 void port_uncut_spirit_hit(Instance *instance, long data);
+void port_uncut_spirit_reaver(Instance *instance);
 void port_uncut_spirit_dying(Instance *instance);
 int port_uncut_spirit_soul(Instance *instance);
 void port_uncut_spirit_body_cleanup(Instance *instance);

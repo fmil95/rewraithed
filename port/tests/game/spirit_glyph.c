@@ -1,4 +1,5 @@
 #include "uncut_spirit.h"
+#include "uncut_reaver.h"
 #include "../common/psycross.h"
 #include "Game/FX.h"
 #include "Game/CAMERA.h"
@@ -129,6 +130,11 @@ static unsigned long abilities;  /* Raziel's (queryRazielAbilities) */
 static int fail_allocation;
 static int reaver_calls;
 static int sound_calls;
+static int shocks;
+/* the Reaver in Raziel's hand: is its blade on? */
+static Instance blade;
+static MATRIX blade_pose;
+static int blade_on;
 /* the sounds a dying victim plays (port_uncut_spirit_dying) */
 static struct
 {
@@ -245,6 +251,8 @@ static void reset(const char *name)
     fail_allocation = 0;
     reaver_calls = 0;
     sound_calls = 0;
+    shocks = 0;
+    blade_on = 0;
     history_calls = 0;
     memset(&heard, 0, sizeof(heard));
     monster_object.soundData = NULL;
@@ -378,6 +386,11 @@ uintptr_t INSTANCE_Query(Instance *instance, int query)
     if (instance == &player)
     {
         return (query == queryWhatAmI) ? 1 : (query == queryRazielAbilities) ? abilities : 0;
+    }
+    if (instance == &blade)
+    {
+        CHECK(query == queryWhatAmI || query == queryReaverStatus);
+        return (query == queryWhatAmI) ? 0x20000 : blade_on ? 3 : 0;
     }
     if (query == queryWhatAmI && instance->data != NULL)
     {
@@ -568,9 +581,24 @@ unsigned long SOUND_Play3dSound(Position *pos, int id, int pitch, int volume, in
     return 0;
 }
 
+/* the tones of a death by Sound: reaver_hits.c has them */
+unsigned long SOUND_Update3dSound(Position *position, unsigned long handle, int pitch, int volume, int distance)
+{
+    (void)position; (void)handle; (void)pitch; (void)volume; (void)distance;
+    CHECK(!"called");
+    return 0;
+}
+
+void SndEndLoop(unsigned long handle)
+{
+    (void)handle;
+    CHECK(!"called");
+}
+
 void GAMEPAD_Shock1(int speed, int time)
 {
     CHECK(speed == 0x80 && time == 0x5000);
+    shocks++;
 }
 
 int razReaverOn(void)
@@ -1007,6 +1035,124 @@ static void check_absorption_collision(void)
     SOUL_SoulSuck(&t->soul);
     CHECK(ordinary_moves == 1 && t->seen.absorbed == 1);
     CHECK(devour_messages == 1 && devour_energy == 4096 && sound_calls == 1);
+}
+
+/* A hit of the Spirit Reaver, as MON_DefaultMessageHandler takes it */
+static void reaver_hit(Target *t)
+{
+    static evMonsterHitData hit = {.power = 0x800};
+    int fatal = 0, damage = 0;
+
+    CHECK(port_uncut_reaver_hit(&t->body, &hit, &fatal, &damage) == 1 && fatal == 1 && damage == 0);
+    MON_SwitchState(&t->body, MONSTER_STATE_GENERALDEATH);
+}
+
+static void hold_blade(short x, short z)
+{
+    blade = (Instance){.matrix = &blade_pose, .position = {x, 0, z}};
+    blade_pose = (MATRIX){.t = {x, 0, z}};
+    player.LinkChild = &blade;
+    blade_on = 1;
+}
+
+/* The soul of its victim flies into the blade. Raziel did not devour it: no
+ * health, no history and no rumble. */
+static void check_reaver_souls(void)
+{
+    enum { STEP = 100, HITS = 2 };
+    int hit_at[HITS] = {TRIGGER - 600, TRIGGER - 200};
+    int landed[HITS] = {0};
+    int clock;
+    int i;
+
+    reset("the Spirit Reaver's souls, and a cast of the glyph between them");
+    Target *victims[HITS] = {target(0, 2, 4096, 700, 0), target(1, 8, 20000, -700, 300)};
+    Target *of_glyph = target(2, 2, 2048, 4000, 0);
+    hold_blade(100, 400);
+
+    for (clock = hit_at[0]; clock < SPIRIT_DONE + STEP; clock += STEP)
+    {
+        for (i = 0; i < HITS; i++)
+        {
+            Target *t = victims[i];
+
+            if (clock == hit_at[i])
+            {
+                gameTrackerX.currentMaterialTime = clock / 3;
+                reaver_hit(t);
+                /* the glyph's flash, and the soul is out at once */
+                CHECK(t->seen.hit == 1 && t->seen.births == 1 && t->vars.soulID == t->soul.introUniqueID);
+                CHECK(t->vars.soulJuice != 0 && t->soul.currentMainState == MONSTER_STATE_GRABBED);
+            }
+        }
+
+        blade_pose.t[0]++;                  /* his hand moves */
+        advance(clock, 4096);
+
+        for (i = 0; i < HITS; i++)
+        {
+            Target *t = victims[i];
+
+            if (t->seen.absorbed != 0 && landed[i] == 0)
+            {
+                landed[i] = clock;
+                CHECK(t->soul.position.x == blade_pose.t[0] && t->soul.position.z == 400);
+                CHECK(t->vars.soulJuice == 0 && t->vars.soulID == 0);
+                CHECK(sound_calls == i + 1);
+            }
+        }
+
+        CHECK(Raziel.HitPoints == ((of_glyph->seen.absorbed != 0) ? 110000 : 100000));
+        CHECK(history_calls == of_glyph->seen.absorbed && shocks == of_glyph->seen.absorbed);
+    }
+
+    CHECK(of_glyph->seen.absorbed == 1 && sound_calls == HITS + 1);
+    CHECK(landed[0] - hit_at[0] == landed[1] - hit_at[1]);
+    CHECK(landed[0] - hit_at[0] >= 3 * 300 && landed[0] - hit_at[0] <= 3 * 1500);
+    CHECK(victims[0]->seen.hit == 1 && victims[0]->seen.births == 1 && victims[1]->seen.births == 1);
+    CHECK(victims[1]->soul_vars.soulJuice == 4096);         /* a human's */
+
+    victims[0]->body.currentMainState = MONSTER_STATE_DEAD;
+    MON_DeadEntry(&victims[0]->body);
+    port_uncut_spirit_body_cleanup(&victims[0]->body);
+    CHECK(victims[0]->seen.mana == 1 && victims[0]->seen.births == 1);
+
+    static const char *const ends[] = {"the blade goes out while the soul flies", "the other realm while the soul flies",
+                                       "the Reaver is not there any more"};
+    for (i = 0; i < 3; i++)
+    {
+        reset(ends[i]);
+        Target *t = target(0, 2, 4096, 700, 0);
+
+        hold_blade(100, 400);
+        reaver_hit(t);
+        advance(300, 4096);
+        CHECK(t->seen.absorbed == 0 && t->soul.position.x < 700 && t->soul.position.x > 100);
+        if (i == 0)
+        {
+            blade_on = 0;
+        }
+        else if (i == 1)
+        {
+            gameTrackerX.gameData.asmData.MorphType = 1;
+        }
+        else
+        {
+            player.LinkChild = NULL;
+        }
+        gameTrackerX.currentMaterialTime += 33;
+        SOUL_SoulSuck(&t->soul);
+        CHECK(t->soul.currentMainState == MONSTER_STATE_IDLE && t->seen.absorbed == 0 && sound_calls == 0);
+        CHECK(t->vars.soulJuice == 4096 && t->vars.soulID == t->soul.introUniqueID);
+    }
+
+    /* without the soul object he dies as each other monster */
+    reset("no room for the soul");
+    fail_allocation = 1;
+    Target *t = target(0, 2, 4096, 700, 0);
+    hold_blade(100, 400);
+    reaver_hit(t);
+    CHECK(t->seen.births == 0 && t->vars.soulJuice == 4096 && t->vars.soulID == 0);
 }
 
 /* February 4, 1999 MON_GeneralDeathEntry (0x8008010C): damage 0x800 loops
@@ -1570,6 +1716,7 @@ int main(void)
     check_dead_body_and_health_cap();
     check_no_new_entitlement();
     check_interruption();
+    check_reaver_souls();
     check_absorption_collision();
     check_death_animation();
     check_fall_at_loop_point();

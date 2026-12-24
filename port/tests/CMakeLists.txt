@@ -118,27 +118,30 @@ if(TARGET rewraithed-jly14)
     game_regression(monster_clip builders/monster_clip.c
         "uncut_monster_clip;uncut_spirit_cast;uncut_image;LOAD3D;RESOLVE;MONLIB" RETAIL)
 
+    game_regression(reaver_icons builders/reaver_icons.c
+        "uncut_reaver_icons;uncut_image;LOAD3D;RESOLVE;VRAM;GLYPH;FX;CAMERA" RETAIL PARTIAL WRAP FX_DrawModel)
+
     # all builders with the player's own files (REWRAITHED_TEST_FILES), or skipped
     game_regression(disc disc/disc.c
-        "uncut_forges;uncut_huba16;uncut_kain2;uncut_lair_retreat;uncut_lost_music;uncut_monster_clip;uncut_morlock_caves;uncut_morlock_water;uncut_oracle_route;uncut_routes;uncut_smokestack;uncut_spirit_cast;uncut_spirit_forge;uncut_turel_scene;uncut_turel_water;uncut_undercity;uncut_undercity_rooms;${room_modules};proto_convert;proto_disc;LOAD3D;RESOLVE;STREAM;warpgate_hooks" RETAIL
+        "uncut_forges;uncut_huba16;uncut_kain2;uncut_lair_retreat;uncut_lost_music;uncut_monster_clip;uncut_morlock_caves;uncut_morlock_water;uncut_oracle_route;uncut_reaver_icons;uncut_routes;uncut_smokestack;uncut_spirit_cast;uncut_spirit_forge;uncut_turel_scene;uncut_turel_water;uncut_undercity;uncut_undercity_rooms;${room_modules};proto_convert;proto_disc;LOAD3D;RESOLVE;STREAM;warpgate_hooks" RETAIL
         WRAP lost_levels_folder)
     set_tests_properties(disc_retail PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 60)
 
     # code that runs in play
-    game_regression(turel_boss game/turel_boss.c "uncut_turel;uncut_force;MONAPI;MONTABLE;REAVER;MATH3D;STATE;ANIMG2;POOLMMG2" RETAIL
+    game_regression(turel_boss game/turel_boss.c "uncut_turel;uncut_force;uncut_reaver;MONAPI;MONTABLE;REAVER;MATH3D;STATE;ANIMG2;POOLMMG2" RETAIL
         WRAP MonsterMessage MonsterCollide MonsterQuery MonsterProcess port_psx_rand
             G2EmulationInstanceQueryPassedFrame G2EmulationInstanceSwitchAnimationAlpha
             G2EmulationInstanceSetAnimSpeed G2EmulationInstanceQueryAnimation G2EmulationInstanceQueryFrame)
-    game_regression(turel_bolt game/turel_bolt.c "uncut_turel;uncut_force;COLLIDE;PHYSOBS;PHYSICS;REAVER;MATH3D;STATE" RETAIL HASM PARTIAL
+    game_regression(turel_bolt game/turel_bolt.c "uncut_turel;uncut_force;uncut_reaver;COLLIDE;PHYSOBS;PHYSICS;REAVER;MATH3D;STATE" RETAIL HASM PARTIAL
         WRAP G2EmulationInstanceQueryPassedFrame G2EmulationInstanceSetAnimation G2EmulationInstanceSetMode)
-    game_regression(force_projectile game/force_projectile.c "uncut_force;PHYSOBS;REAVER;EVENT;FX;MATH3D;MONMSG;STATE;roninbss" RETAIL
+    game_regression(force_projectile game/force_projectile.c "uncut_force;uncut_reaver;PHYSOBS;REAVER;EVENT;FX;MATH3D;MONMSG;STATE;roninbss" RETAIL
         PARTIAL)
     game_regression(turel_evade game/turel_evade.c
         "uncut_turel;uncut_turel_route;MONAPI;MONLIB;MONSTER;MATH3D;PHYSICS;STATE;ANIMG2;INSTNCG2;POOLMMG2;QUATVM;TIMERG2;VM" RETAIL
         HASM PARTIAL)
     game_regression(turel_route game/turel_route.c "uncut_turel_route;MATH3D" RETAIL)
     game_regression(spirit_glyph game/spirit_glyph.c
-        "uncut_spirit;uncut_force;GLYPH;FX;COLLIDE;MONLIB;MONSTER;HUMAN;SOUL;ANIMG2;ANMG2ILF;MATH3D;STATE;POOLMMG2;aluka"
+        "uncut_spirit;uncut_reaver;uncut_force;GLYPH;FX;COLLIDE;MONLIB;MONSTER;HUMAN;SOUL;ANIMG2;ANMG2ILF;MATH3D;STATE;POOLMMG2;aluka"
         WRAP _FX_BuildSplinters MON_MonsterGlow FX_DoInstanceTwoSegmentGlow)
     game_regression(spirit_pickup game/spirit_pickup.c "uncut_spirit;RAZIEL;STATE" RETAIL HASM PARTIAL)
     game_regression(forge_gifts game/forge_gifts.c "uncut_content" RETAIL PARTIAL)
@@ -147,6 +150,11 @@ if(TARGET rewraithed-jly14)
         "uncut_daylight;GAMELOOP;STREAM;MONLIB;RAZIEL;RAZLIB;SOUND;AADLIB;SAVEINFO;VM;warpgate_hooks" HASM PARTIAL)
     game_regression(warp_gates game/warp_gates.c "warpgate_hooks;STREAM")
     game_regression(reaver game/reaver.c "REAVER;FX" HASM PARTIAL)
+    game_regression(reaver_hold game/reaver_hold.c "" PARTIAL)     # includes ATTACK.c
+    game_regression(reaver_element game/reaver_element.c "uncut_content;uncut_reaver;STATE;MATH3D" RETAIL PARTIAL      # includes RAZIEL.c
+        WRAP StateSwitchStateData)
+    game_regression(reaver_hits game/reaver_hits.c "uncut_reaver;uncut_spirit;uncut_force;REAVER;MONMSG;MONSTER;MONLIB;STATE;aluka" PARTIAL
+        WRAP MonsterMessage MON_PlayAnim MON_AnimPlaying MON_SetUpKnockBack)
     game_regression(room_change game/room_change.c "load_hooks;GAMELOOP;STRMLOAD" WRAP SDL_GetTicks)
     game_regression(frame_flip game/frame_flip.c "GAMELOOP;MAIN;hasm_system" PARTIAL WRAP PutDispEnv DrawSync)
     game_regression(cutscene_skip game/cutscene_skip.c "cutscene_hooks")

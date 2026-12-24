@@ -1066,25 +1066,94 @@ game_fixup(Game/EVENT.c
     FIND    "        case ATTR_VOICEPLAY:\n            if ((number >= 0) && ((gameTrackerX.debugFlags & 0x80000)))\n"
     REPLACE "        case ATTR_VOICEPLAY:\n        {\n            extern long port_uncut_forge_voice(long number);\n\n            number = port_uncut_forge_voice(number);\n        }\n\n            if ((number >= 0) && ((gameTrackerX.debugFlags & 0x80000)))\n")
 
-# -uncut: April's reavers of an element hit with it: Sunlight 0x40, Water
-# 0x10, Stone 0x400, Spirit 0x800, Sound 0x200 (July: only Spectral,
-# Material and Fire), and their colours replace July's placeholders.
+# -uncut: the elements of the Soul Reaver (port/src/uncut_reaver.c). The power of
+# a hit, from the blade (SoulReaverCollide) and from the bolt
+# (CollideReaverProjectile), and the colours in place of July's placeholders.
 game_fixup(Game/REAVER.c
-    FIND    "                case 6:\n                    type = 32;\n                    break;\n                }\n"
-    REPLACE "                case 6:\n                    type = 32;\n                    break;\n                case 3:\n                    type = 0x40;\n                    break;\n                case 4:\n                    type = 0x10;\n                    break;\n                case 5:\n                    type = 0x400;\n                    break;\n                case 7:\n                    type = 0x800;\n                    break;\n                case 8:\n                    type = 0x200;\n                    break;\n                }\n")
-
+    FIND    "#include \"Game/PSX/MAIN.h\"\n"
+    REPLACE "#include \"Game/PSX/MAIN.h\"\n#include \"uncut_reaver.h\"\n")
 game_fixup(Game/REAVER.c
-    FIND    "        case 6:\n            level = STREAM_GetLevelWithID(instance->currentStreamUnitID);\n"
-    REPLACE "        case 3:\n            reavType = 0x40;\n            break;\n        case 4:\n            reavType = 0x10;\n            break;\n        case 5:\n            reavType = 0x400;\n            break;\n        case 7:\n            reavType = 0x800;\n            break;\n        case 8:\n            reavType = 0x200;\n            break;\n        case 6:\n            level = STREAM_GetLevelWithID(instance->currentStreamUnitID);\n")
-
+    FIND    "                    type = 32;\n                    break;\n                }\n"
+    REPLACE "                    type = 32;\n                    break;\n                }\n\n                type = port_uncut_reaver_power(reaverData->CurrentReaver, type, target);\n")
+game_fixup(Game/REAVER.c
+    FIND    "        if (reavType != 0)\n"
+    REPLACE "        reavType = port_uncut_reaver_power(type, reavType, target);\n\n        if (reavType != 0)\n")
 game_fixup(Game/REAVER.c
     FIND    "    FX_ReaverBladeInit();\n}\n"
-    REPLACE "    {\n        extern void port_uncut_reaver_colors(Instance *reaver);\n\n        port_uncut_reaver_colors(instance);\n    }\n\n    FX_ReaverBladeInit();\n}\n")
+    REPLACE "    port_uncut_reaver_colors(instance);\n\n    FX_ReaverBladeInit();\n}\n")
 
-# ... and April's monsters react to the element (MON_DefaultMessageHandler).
+# What the hit does to a monster (port_uncut_reaver_hit).
 game_fixup(Game/MONSTER/MONMSG.c
     FIND    "        damage = 0;\n\n        switch (mv->damageType)\n        {\n        case 0x20:\n"
     REPLACE "        damage = 0;\n\n        extern int port_uncut_reaver_hit(Instance *instance, evMonsterHitData *data, int *fatal, int *damage);\n\n        switch (port_uncut_reaver_hit(instance, data, &fatal, &damage) ? -1 : mv->damageType)\n        {\n        case -1:\n            break;\n        case 0x20:\n")
+
+# A bolt of an element shatters an enemy that is stone, as a blade does.
+game_fixup(Game/MONSTER/MONSTER.c
+    FIND    "#include \"Game/PSX/MAIN.h\"\n"
+    REPLACE "#include \"Game/PSX/MAIN.h\"\n#include \"uncut_reaver.h\"\n")
+game_fixup(Game/MONSTER/MONSTER.c
+    FIND    "        if ((message->ID == 0x100001F) || ((message->ID == 0x1000023) && (message->Data == 0x1000)))\n"
+    REPLACE "        if ((message->ID == 0x100001F) || ((message->ID == 0x1000023) && (message->Data == 0x1000)) ||\n            ((message->ID == 0x1000021) && port_uncut_bolt_shatters(instance, (evMonsterHitData *)message->Data)))\n")
+
+# April's death by Sound: the enemy holds its ears for a second
+# (port_uncut_sound_death), then it shatters as stone does
+# (port_uncut_sound_shatters). Its two tones are loops, so they end with the
+# enemy, as the steam of a death in water does (port_uncut_sound_end).
+game_fixup(Game/MONSTER/MONSTER.c
+    FIND    "    default:\n        if (mv->enemy != NULL)\n        {\n            if (MON_SetUpKnockBack("
+    REPLACE "    case 0x200:\n        if (port_uncut_sound_death(instance))\n        {\n            break;\n        }\n    default:\n        if (mv->enemy != NULL)\n        {\n            if (MON_SetUpKnockBack(")
+game_fixup(Game/MONSTER/MONSTER.c
+    FIND    " || mv->causeOfDeath == MONSTER_CAUSEOFDEATH_STONE)\n"
+    REPLACE " || mv->causeOfDeath == MONSTER_CAUSEOFDEATH_STONE || port_uncut_sound_shatters(instance))\n")
+game_fixup(Game/MONSTER/MONSTER.c
+    FIND    "    if (mv->causeOfDeath == 6) \n"
+    REPLACE "    if ((mv->causeOfDeath == 6) || port_uncut_sound_shatters(instance))\n")
+game_fixup(Game/MONSTER/MONLIB.c
+    FIND    "    if (mv->causeOfDeath == MONSTER_CAUSEOFDEATH_STONE)\n"
+    REPLACE "    extern int port_uncut_sound_shatters(Instance *instance);\n\n    if ((mv->causeOfDeath == MONSTER_CAUSEOFDEATH_STONE) || port_uncut_sound_shatters(instance))\n")
+game_fixup(Game/MONSTER/MONSTER.c
+    FIND    "    if (mv->causeOfDeath == MONSTER_CAUSEOFDEATH_WATER && mv->effect != NULL)\n"
+    REPLACE "    port_uncut_sound_end(instance);\n\n    if (mv->causeOfDeath == MONSTER_CAUSEOFDEATH_WATER && mv->effect != NULL)\n")
+
+# The game makes a plain hit of each bolt on an Aluka that swims, but an
+# amplified one still kills it.
+game_fixup(Overlays/aluka/aluka.c
+    FIND    "            if ((mv->mvFlags & 0x400) && (mv->damageType != 0x20))\n"
+    REPLACE "            extern int port_uncut_reaver_amplified(Instance *target);\n\n            if ((mv->mvFlags & 0x400) && (mv->damageType != 0x20) && !port_uncut_reaver_amplified(instance))\n")
+
+# -uncut: Triangle with the Reaver in the material realm, as in April
+# (StateHandlerDecodeHold, func_800997A8). Raziel grabs for an enemy in reach,
+# or throws a bolt if none is there. Thus he never asks for the execution
+# (0x1000023). The bolt needs the force, as in the release.
+game_fixup(Game/RAZIEL/ATTACK.c
+    FIND    "    else\n    {\n        if ((Raziel.Senses.EngagedMask & 0x200))\n        {\n            WhoAmI = "
+    REPLACE "    else if ((heldInstance != NULL) && (heldInstance == Raziel.soulReaver) && port_has_flag(\"-uncut\"))\n    {\n        if ((Raziel.Senses.EngagedMask & 0x100))\n        {\n            *Message = 0x1000002;\n\n            *Data = (int)INSTANCE_Query(Raziel.Senses.EngagedList[8].instance, queryHitState) < 0;\n        }\n        else\n        {\n            *Message = 0x800010;\n\n            rc = (Raziel.Abilities & 0x4) != 0;\n        }\n    }\n    else\n    {\n        if ((Raziel.Senses.EngagedMask & 0x200))\n        {\n            WhoAmI = ")
+game_fixup(Game/RAZIEL/ATTACK.c
+    FIND    "int StateHandlerDecodeHold(int *Message, int *Data)\n"
+    REPLACE "int port_has_flag(const char *name);\n\nint StateHandlerDecodeHold(int *Message, int *Data)\n")
+
+# While he aims, a grab is a throw too (StateHandlerLookAround). Without the
+# force he has no bolt.
+if(GAME_VERSION STREQUAL "RETAIL")
+    game_fixup(Game/RAZIEL/RAZIEL.c
+        FIND    "if ((StateHandlerDecodeHold(&message, &messageData) != 0) && ((unsigned int)message != 0x80000000))"
+        REPLACE "if ((StateHandlerDecodeHold(&message, &messageData) != 0) && ((unsigned int)message != 0x80000000) && ((message != 0x1000002) || (Raziel.Senses.heldClass != 0x1000) || (Raziel.Abilities & 0x4)))")
+endif()
+
+# -uncut: a source gives its element (StateHandlerBreakOff), where the release
+# knows only Fire (razReaverImbue). ProcessSpecialAbilities imbues it. Raziel
+# reaches it from the floor (port_uncut_source_reach).
+game_fixup(Game/RAZIEL/RAZIEL.c
+    FIND    "                razReaverImbue(action);\n"
+    REPLACE "                razReaverImbue(action);\n\n                if (port_has_flag(\"-uncut\") && (action >= 3) && (action <= 8))\n                {\n                    debugRazielFlags2 = 1 << (action + 9);\n                }\n")
+game_fixup(Game/RAZIEL/SENSES.c
+    FIND    "INSTANCE_Query(Ptr->instance, queryPhysicalInteractProperties);\n"
+    REPLACE "INSTANCE_Query(Ptr->instance, queryPhysicalInteractProperties);\n\n            {\n                extern PhysObInteractProperties *port_uncut_source_reach(PhysObInteractProperties *source);\n\n                interactProp = port_uncut_source_reach(interactProp);\n            }\n")
+
+# April's pictures of the Reavers in the pause screen (port_uncut_reaver_hud).
+game_fixup(Game/GLYPH.c
+    FIND    "    HUD_Update();\n"
+    REPLACE "    HUD_Update();\n\n    {\n        extern void port_uncut_reaver_hud(void);\n\n        port_uncut_reaver_hud();\n    }\n")
 
 # Above 30 FPS, effects (torch fire, sparks, blood, glows, the glyph rings)
 # ran faster: their primitives age, fade and move once per frame drawn, the
