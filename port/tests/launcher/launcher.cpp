@@ -107,9 +107,22 @@ static void drive()
     }
 }
 
+/* a game beside the launcher, or in the AppImage's usr/games when none is there */
+static void findGame()
+{
+    QTemporaryDir usr;
+    QDir(usr.path()).mkdir("bin");
+    const QString bin = usr.path() + "/bin";
+    check(gameProgram(bin, "rewraithed") == bin + "/../games/rewraithed", "the AppImage's game");
+    QFile game(bin + "/rewraithed");
+    check(game.open(QIODevice::WriteOnly), "a game beside the launcher");
+    check(gameProgram(bin, "rewraithed") == game.fileName(), "the game beside the launcher comes first");
+}
+
 int main(int argc, char **argv)
 {
     QApplication app(argc, argv);
+    findGame();
     QFile file(iniPath());
     if (!file.open(QIODevice::WriteOnly))
     {

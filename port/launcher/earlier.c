@@ -376,8 +376,8 @@ int earlier_load_dialog(HWND owner, PortSettings *s, HFONT font, int dpi)
         {
             _snwprintf(text, 4500,
                 L"No prototype maps were found.\n\nPut the prototypes' archives (.7z or .zip, with the date in their names, "
-                L"like \"Legacy of Kain - Soul Reaver (Jun 18, 1999 prototype).7z\"), or their disc images in folders named "
-                L"by date (like 1999-06-18), in:\n%hs\n\n%hs",
+                L"like \"Legacy of Kain - Soul Reaver (Jun 18, 1999 prototype).7z\"), or their disc images (in "
+                L"folders with any name), in:\n%hs\n\n%hs",
                 proto, report);
             text[4499] = L'\0';
             MessageBoxW(owner, text, L"Load Earlier Areas", MB_ICONINFORMATION);
@@ -388,9 +388,9 @@ int earlier_load_dialog(HWND owner, PortSettings *s, HFONT font, int dpi)
 
         if (report[0] != '\0')
         {
-            _snwprintf(text, 4500, L"Some prototypes couldn't be extracted:\n\n%hs", report);
+            _snwprintf(text, 4500, L"What was found in the proto folder:\n\n%hs", report);
             text[4499] = L'\0';
-            MessageBoxW(owner, text, L"Load Earlier Areas", MB_ICONWARNING);
+            MessageBoxW(owner, text, L"Load Earlier Areas", MB_ICONINFORMATION);
         }
     }
 

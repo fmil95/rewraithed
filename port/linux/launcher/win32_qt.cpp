@@ -846,13 +846,8 @@ DWORD GetModuleFileNameW(HMODULE, wchar_t *out, DWORD size)
 BOOL CreateProcessW(LPCWSTR app, wchar_t *, void *, void *, BOOL, DWORD, void *, LPCWSTR dir, STARTUPINFOW *,
                     PROCESS_INFORMATION *pi)
 {
-    /* the game, beside the launcher or, in the AppImage, in usr/games */
     const QString name = QFileInfo(text(app).replace('\\', '/')).completeBaseName();
-    QString program = QCoreApplication::applicationDirPath() + '/' + name;
-    if (!QFile::exists(program))
-    {
-        program = QCoreApplication::applicationDirPath() + "/../games/" + name;
-    }
+    const QString program = gameProgram(QCoreApplication::applicationDirPath(), name);
     qint64 pid = 0;
     *pi = {};
     if (!QProcess::startDetached(program, {}, text(dir).replace('\\', '/'), &pid))
@@ -892,6 +887,12 @@ int update_run(HWND)
     QDesktopServices::openUrl(QUrl("https://github.com/fmil95/rewraithed/releases"));
     return 0;
 }
+}
+
+QString gameProgram(const QString &folder, const QString &name)
+{
+    const QString beside = folder + '/' + name;
+    return QFile::exists(beside) ? beside : folder + "/../games/" + name;
 }
 
 void startLauncher(QApplication &app)

@@ -4,12 +4,20 @@ target_include_directories(test_memory PRIVATE "${PORT_DIR}/include")
 target_link_libraries(test_memory PRIVATE winhttp)
 add_test(NAME memory COMMAND ${PORT_TEST_RUNNER} $<TARGET_FILE:test_memory>)
 
-add_executable(test_proto_disc native/proto_disc.c "${PORT_DIR}/shared/proto_disc.c")
+add_executable(test_proto_disc native/proto_disc.c "${PORT_DIR}/shared/proto_disc.c" "${PORT_DIR}/shared/proto_areas.c"
+    "${PORT_DIR}/shared/proto_convert.c")
 target_compile_options(test_proto_disc PRIVATE -UNDEBUG "SHELL:-include '${LINUX_DIR}/include/port/linux_crt.h'")
 target_compile_definitions(test_proto_disc PRIVATE PORT_NATIVE)
 target_include_directories(test_proto_disc PRIVATE "${PORT_DIR}/shared")
 target_link_libraries(test_proto_disc PRIVATE psycross winhttp)
 add_test(NAME proto_disc COMMAND ${PORT_TEST_RUNNER} $<TARGET_FILE:test_proto_disc>)
+
+add_executable(test_uncut_map_files native/uncut_map_files.c "${PORT_DIR}/src/native/uncut_map_files.c" "${PORT_DIR}/src/native/disc_folder_win32.c")
+target_compile_options(test_uncut_map_files PRIVATE "SHELL:-include '${LINUX_DIR}/include/port/linux_crt.h'")
+target_compile_definitions(test_uncut_map_files PRIVATE PORT_NATIVE _GNU_SOURCE PORT_RETAIL=1 VERSION_RETAIL)
+target_include_directories(test_uncut_map_files PRIVATE "${PORT_DIR}/src" "${PORT_DIR}/shared" common)
+target_link_libraries(test_uncut_map_files PRIVATE psycross winhttp)
+add_test(NAME uncut_map_files COMMAND ${PORT_TEST_RUNNER} $<TARGET_FILE:test_uncut_map_files>)
 
 add_test(NAME launcher COMMAND "${CMAKE_BINARY_DIR}/launcher/test_launcher")
 set_tests_properties(launcher PROPERTIES TIMEOUT 30 ENVIRONMENT "QT_QPA_PLATFORM=offscreen;SDL_VIDEODRIVER=dummy")

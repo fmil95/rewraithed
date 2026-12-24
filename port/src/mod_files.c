@@ -13,6 +13,7 @@
 #include "common.h"
 #include "Game/LOAD3D.h"
 #include "port/cd_drive.h"
+#include "native/uncut_map_files.h"
 #include "uncut_forges.h"
 #include "uncut_huba16.h"
 #include "uncut_kain2.h"
@@ -1393,6 +1394,27 @@ static void add_uncut_undercity(void)
     }
 }
 
+/* -uncut's rooms go to files for the level viewer (native/uncut_map_files.c). Before
+ * the mods, which are not a part of it. Not with earlier areas, as the Fire Forge. */
+static void write_uncut_map_files(void)
+{
+    char report[700];
+    int i, written;
+
+    if (!uncut_disc_areas())
+    {
+        return;
+    }
+
+    for (i = 0; i < mod_count; i++)
+    {
+        uncut_map_files_add(mod_files[i].path, mod_files[i].data, mod_files[i].length);
+    }
+
+    written = uncut_map_files_write(report, sizeof(report));
+    printf("[rewraithed] -uncut: %s%s\n", written ? "the uncut folder's rooms, " : "no rooms in the uncut folder: ", report);
+}
+
 /* --- mod folders (the launcher's Mods window, port/shared/mod_folders.h) ---
  * The mods folder's folders with a mod.ini that [Mods] turns on, in the
  * window's order (folder names alphabetically), each before the next and
@@ -1456,6 +1478,7 @@ void LOAD_InitCdLoader(char *bigFileName, char *voiceFileName)
         add_uncut_lost_files();
         add_earlier_areas();
         add_uncut_lost_units();
+        write_uncut_map_files();
         add_mod_folders();
         port_scan_mods_folder(add_mod_file, NULL);
         add_proto_assets();

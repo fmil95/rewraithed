@@ -1,7 +1,8 @@
 /*
  * The discs that -uncut requires (port/shared/proto_disc.c), found among small
  * disc images with invented files. Each has only what tells its build: the
- * table format, the path hashes and the sizes.
+ * table format, the path hashes and the sizes. And the maps that the launcher takes
+ * from each disc (port/shared/proto_areas.c), whatever its folder is called.
  */
 #include <assert.h>
 #include <stdio.h>
@@ -10,6 +11,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include "proto_areas.h"
 #include "proto_disc.h"
 
 #define SECTOR      2048
@@ -114,6 +116,85 @@ static int is_in(ProtoDisc disc, const char *folder)
     return proto_disc_locate(disc, found, sizeof(found), NULL, 0) && (strstr(found, folder) != NULL);
 }
 
+/* the day that the image has for its BIGFILE.DAT */
+static void set_date(int year, int month, int day)
+{
+    unsigned char *record = image + 17 * SECTOR;
+
+    record[18] = year - 1900;
+    record[19] = month;
+    record[20] = day;
+}
+
+static int has_index(const char *date)
+{
+    char path[128];
+    struct stat st;
+
+    snprintf(path, sizeof(path), "%s/proto/%s/areas/index.txt", root, date);
+
+    return stat(path, &st) == 0;
+}
+
+/* how many prototypes have their maps after a "Load Earlier Areas" */
+static int extract(void)
+{
+    char report[2000];
+
+    return proto_areas_extract(NULL, NULL, report, sizeof(report));
+}
+
+static void maps_of_each_disc(void)
+{
+    char dates[8][PROTO_DATE_SIZE];
+    char found[256];
+    char path[160];
+    struct stat before, after;
+    FILE *f;
+
+    save_early("winter", 24332, 25224);     /* a disc without a date, in a folder that has none */
+    assert(extract() == 0);
+    set_date(1905, 3, 4);                   /* no date of a game */
+    save("winter");
+    assert(extract() == 0);
+    drop("winter");
+
+    save_early("april", 24332, 25224);
+    set_date(1999, 4, 14);
+    save("april");
+    set_date(1999, 7, 14);
+    save("1999-06-18");                     /* the name of the folder comes first */
+    set_date(1999, 7, 14);
+    save("july");
+    set_date(1999, 5, 12);
+    snprintf(path, sizeof(path), "%s/proto/may.img", root);
+    f = fopen(path, "wb");                  /* in no folder of its own */
+    assert((f != NULL) && (fwrite(image, sizeof(image), 1, f) == 1));
+    fclose(f);
+
+    assert(extract() == 4);
+    assert(has_index("1999-04-14") && has_index("1999-06-18") && has_index("1999-07-14") && has_index("1999-05-12"));
+    assert(proto_areas_dates(dates, 8) == 4);
+    assert((strcmp(dates[0], "1999-04-14") == 0) && (strcmp(dates[3], "1999-07-14") == 0));
+
+    /* what is there is not made again */
+    snprintf(path, sizeof(path), "%s/proto/1999-04-14/areas/index.txt", root);
+    assert(chmod(path, 0400) == 0 && stat(path, &before) == 0);
+    assert(extract() == 4);
+    assert((stat(path, &after) == 0) && (before.st_ino == after.st_ino));
+
+    /* but an index without its last line is */
+    assert(chmod(path, 0600) == 0 && truncate(path, before.st_size - 1 - (long)strlen("format 1")) == 0);
+    assert(extract() == 4);
+    assert((stat(path, &after) == 0) && (before.st_size == after.st_size));
+
+    /* where the July game finds its disc */
+    assert(proto_disc_dated("1999-05-12", found, sizeof(found)) && (strstr(found, "may.img") != NULL));
+    assert(!proto_disc_dated("1999-02-04", found, sizeof(found)));
+    /* its folder is named by that day, the disc has another one */
+    assert(proto_disc_dated("1999-06-18", found, sizeof(found)) && (strstr(found, "1999-06-18") != NULL));
+}
+
 static void missing(ProtoDisc disc, const char *why)
 {
     char problem[300] = "";
@@ -166,8 +247,10 @@ int main(void)
     drop("july");
     drop("spring");
     drop("winter");
-    rmdir(path);
-    rmdir(root);
+
+    maps_of_each_disc();
+    snprintf(path, sizeof(path), "rm -rf %s", root);
+    assert(system(path) == 0);
     puts("proto_disc: ok");
 
     return 0;

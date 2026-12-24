@@ -3,7 +3,7 @@
  * (rewraithed.exe), where "Legacy of Kain - Soul Reaver (v1.1).cue" (or its
  * .bin) is looked for first; "proto\1999-07-14" for the July 14 prototype
  * (rewraithed-jly14.exe), where the launcher's Extract Earlier Areas unpacks
- * its archive.
+ * its archive, or the disc of that day anywhere in "proto".
  *
  * Otherwise the first .cue sheet found there is used, else the first raw
  * image (.bin / .img).
@@ -12,6 +12,8 @@
 #include <windows.h>
 #include <stdio.h>
 #include <string.h>
+
+#include "proto_disc.h"
 
 /* the folder rewraithed.exe is in, without a trailing separator */
 void port_exe_folder(char *out, size_t size)
@@ -101,5 +103,9 @@ int port_find_disc(char *out, size_t size)
 
     port_disc_folder(folder, sizeof(folder));
 
+#if PORT_RETAIL
     return find_image(folder, out, size);
+#else
+    return find_image(folder, out, size) || proto_disc_dated("1999-07-14", out, size);
+#endif
 }

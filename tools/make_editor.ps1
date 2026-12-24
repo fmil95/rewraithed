@@ -4,10 +4,11 @@
 #   editor/rewraithed-editor.txt    what it is, its licences; the add-on finds
 #                                   the game folder and its tools by it
 #   editor/leveldump/               the editor's tools (editor/leveldump)
+#   editor/viewer/                  the viewer's library (editor/viewer)
 #   editor/blender/                 Blender, the official portable build,
 #                                   unchanged, with:
 #     portable/                     its settings, apart from any installed Blender's
-#     portable/scripts/addons/      the Rewraithed add-on (editor/blender)
+#     portable/scripts/addons/      the Rewraithed add-ons (editor/blender)
 #     <ver>/scripts/startup/bl_app_templates_system/rewraithed/
 #                                   the application template it starts with
 #                                   (editor/blender/app_template), and its
@@ -93,7 +94,7 @@ Get-ChildItem $blender -Filter "*.pdb" | Remove-Item
 # portable: Blender keeps its settings in blender/portable
 $addons = Join-Path $blender "portable/scripts/addons"
 New-Item -ItemType Directory -Force $addons | Out-Null
-Copy-Item "$root/editor/blender/rewraithed_editor.py" $addons
+Copy-Item "$root/editor/blender/rewraithed_*.py" $addons
 
 $template = Join-Path $blender "$series/scripts/startup/bl_app_templates_system/rewraithed"
 New-Item -ItemType Directory -Force $template | Out-Null
@@ -128,9 +129,10 @@ try {
 }
 
 # the tools
-$tools = Join-Path $editor "leveldump"
-Copy-Item -Recurse "$root/editor/leveldump" $tools
-Get-ChildItem $tools -Recurse -Directory -Filter "__pycache__" | Remove-Item -Recurse -Force
+foreach ($tools in "leveldump", "viewer") {
+    Copy-Item -Recurse "$root/editor/$tools" (Join-Path $editor $tools)
+}
+Get-ChildItem "$editor/leveldump", "$editor/viewer" -Recurse -Directory -Filter "__pycache__" | Remove-Item -Recurse -Force
 
 Set-Content -Encoding UTF8 (Join-Path $editor "rewraithed-editor.txt") @"
 Rewraithed Editor ${version}: the level editor of Rewraithed
@@ -142,15 +144,16 @@ edits the units of the game's disc and puts the edited ones in the game's mods
 folder; the disc is never changed.
 
 blender\     Blender $BlenderVersion, the official build from blender.org, unchanged,
-             with the Rewraithed add-on and the "rewraithed" application
+             with the Rewraithed add-ons and the "rewraithed" application
              template added (and its debugging symbols, blender.pdb, left out). Blender is free software under the GNU General
              Public License (blender\license\, blender\copyright.txt); its
              source code is at https://download.blender.org/source/ and
              https://projects.blender.org/blender/blender (tag v$BlenderVersion).
              Its settings stay in blender\portable.
 leveldump\   the editor's tools.
+viewer\      the viewer's library.
 
-The add-on, the application template and the tools are part of the
+The add-ons, the application template and the tools are part of the
 Rewraithed editor (the rewraithed repository's editor folder), under the GNU
 General Public License, version 3.
 "@

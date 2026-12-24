@@ -5,6 +5,8 @@
 #include <cstdio>
 #include <cstring>
 
+#include <unistd.h>
+
 /* The games are 32-bit and use the system's own graphics driver: without its 32-bit
  * libraries, shows the command that installs them. */
 static void checkGraphicsDriver()
@@ -35,8 +37,28 @@ static void checkGraphicsDriver()
     box.exec();
 }
 
+/* "--game rewraithed -area city9 ...": a game without the launcher. The AppImage has no other way
+ * in, and the level editor starts a room with it. */
+static int playGame(char **arguments)
+{
+    const QString name = arguments[0] ? arguments[0] : "";
+    if (name != "rewraithed" && name != "rewraithed-jly14")
+    {
+        fprintf(stderr, "--game needs rewraithed or rewraithed-jly14\n");
+        return 2;
+    }
+    const QByteArray program = QFile::encodeName(gameProgram(QFileInfo("/proc/self/exe").symLinkTarget().section('/', 0, -2), name));
+    execv(program, arguments);
+    perror(program);
+    return 1;
+}
+
 int main(int argc, char **argv)
 {
+    if (argc > 1 && !strcmp(argv[1], "--game"))
+    {
+        return playGame(argv + 2);
+    }
     for (int i = 1; i < argc; i++)
     {
         if (!strcmp(argv[i], "--version"))

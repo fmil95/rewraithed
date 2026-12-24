@@ -168,8 +168,9 @@ static long le32(const unsigned char *p)
     return (int)((unsigned long)p[0] | ((unsigned long)p[1] << 8) | ((unsigned long)p[2] << 16) | ((unsigned long)p[3] << 24));
 }
 
-/* BIGFILE.DAT in the root directory */
-static int cd_find_bigfile(CdImage *cd, long *lba, long *size)
+/* The record of BIGFILE.DAT in the root directory. It has the file's position at 2, the
+ * size at 10 and the date at 18: years from 1900, month, day. */
+static int cd_find_bigfile(CdImage *cd, unsigned char record[21])
 {
     unsigned char pvd[USER_DATA];
     unsigned char *dir;
@@ -208,8 +209,7 @@ static int cd_find_bigfile(CdImage *cd, long *lba, long *size)
 
         if ((pos + n <= rootSize) && (dir[pos + 32] >= 11) && (_strnicmp((char *)&dir[pos + 33], "BIGFILE.DAT", 11) == 0))
         {
-            *lba = le32(&dir[pos + 2]);
-            *size = le32(&dir[pos + 10]);
+            memcpy(record, &dir[pos], 21);
             free(dir);
             return 1;
         }
@@ -346,6 +346,7 @@ ProtoBigFile *proto_bigfile_open(const char *image)
 {
     ProtoBigFile *bf = (ProtoBigFile *)calloc(1, sizeof(ProtoBigFile));
     unsigned char head[12];
+    unsigned char record[21];
     long num;
     long firstOffset;
     int ok;
@@ -356,11 +357,14 @@ ProtoBigFile *proto_bigfile_open(const char *image)
         return NULL;
     }
 
-    if (!cd_find_bigfile(&bf->cd, &bf->lba, &bf->size) || !cd_read(&bf->cd, bf->lba, 0, 12, head))
+    if (!cd_find_bigfile(&bf->cd, record) || !cd_read(&bf->cd, le32(record + 2), 0, 12, head))
     {
         proto_bigfile_close(bf);
         return NULL;
     }
+
+    bf->lba = le32(record + 2);
+    bf->size = le32(record + 10);
 
     num = le32(head);
     /* the first directory's files follow the directory table (rounded up to a
@@ -721,19 +725,47 @@ const char *proto_disc_name(ProtoDisc disc)
     return discs[disc].name;
 }
 
-/* in the proto folder, or one of its folders (Load Earlier Areas puts each
- * prototype in a folder named by its date) */
-int proto_disc_locate(ProtoDisc disc, char *image, size_t imageSize, char *problem, size_t problemSize)
+int proto_disc_date(const char *image, char *date, size_t size)
+{
+    CdImage cd;
+    unsigned char record[21];
+    int found;
+
+    if (!cd_open(&cd, image))
+    {
+        return 0;
+    }
+
+    found = cd_find_bigfile(&cd, record) && (record[18] >= 90) && (record[19] >= 1) && (record[19] <= 12) &&
+        (record[20] >= 1) && (record[20] <= 31);
+    fclose(cd.f);
+
+    if (found)
+    {
+        snprintf(date, size, "%d-%02d-%02d", 1900 + record[18], record[19], record[20]);
+    }
+
+    return found;
+}
+
+static int has_date(const char *image, void *ctx)
+{
+    char date[PROTO_DATE_SIZE];
+
+    return proto_disc_date(image, date, sizeof(date)) && (strcmp(date, (const char *)ctx) == 0);
+}
+
+/* The first disc that `check` takes, in the proto folder or one of its folders. */
+static int search_proto(int (*check)(const char *image, void *ctx), void *ctx, char *image, size_t imageSize, int *sawImage)
 {
     char folder[MAX_PATH];
     char pattern[MAX_PATH];
     WIN32_FIND_DATAA found;
     HANDLE h;
-    int sawImage = 0;
 
     proto_disc_folder(folder, sizeof(folder));
 
-    if (each_image(folder, discs[disc].check, NULL, image, imageSize, &sawImage))
+    if (each_image(folder, check, ctx, image, imageSize, sawImage))
     {
         return 1;
     }
@@ -754,7 +786,7 @@ int proto_disc_locate(ProtoDisc disc, char *image, size_t imageSize, char *probl
 
             snprintf(sub, sizeof(sub), "%s\\%s", folder, found.cFileName);
 
-            if (each_image(sub, discs[disc].check, NULL, image, imageSize, &sawImage))
+            if (each_image(sub, check, ctx, image, imageSize, sawImage))
             {
                 FindClose(h);
                 return 1;
@@ -764,8 +796,36 @@ int proto_disc_locate(ProtoDisc disc, char *image, size_t imageSize, char *probl
         FindClose(h);
     }
 
+    return 0;
+}
+
+int proto_disc_dated(const char *date, char *image, size_t imageSize)
+{
+    char folder[MAX_PATH];
+    size_t n;
+
+    proto_disc_folder(folder, sizeof(folder));
+    n = strlen(folder);
+    snprintf(folder + n, sizeof(folder) - n, "\\%s", date);
+
+    return proto_disc_image_in(folder, image, imageSize) || search_proto(has_date, (void *)date, image, imageSize, NULL);
+}
+
+int proto_disc_locate(ProtoDisc disc, char *image, size_t imageSize, char *problem, size_t problemSize)
+{
+    int sawImage = 0;
+
+    if (search_proto(discs[disc].check, NULL, image, imageSize, &sawImage))
+    {
+        return 1;
+    }
+
     if ((problem != NULL) && (problemSize > 0))
     {
+        char folder[MAX_PATH];
+
+        proto_disc_folder(folder, sizeof(folder));
+
         if (sawImage)
         {
             snprintf(problem, problemSize, "None of the disc images in %s is the %s prototype.", folder, discs[disc].name);

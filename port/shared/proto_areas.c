@@ -584,9 +584,8 @@ static int write_file(const char *folder, const char *path, const char *kind, FI
 }
 
 /* The games' discs: the US release's in disc next to the launcher, and the
- * July 14 prototype's in proto\1999-07-14 once its archive is unpacked. A
- * converted map keeps only the objects every one of them has, so it loads
- * in either game. */
+ * July 14 prototype's in the proto folder. A converted map keeps only the
+ * objects every one of them has, so it loads in either game. */
 #define MAX_GAME_DISCS 2
 
 typedef struct
@@ -617,14 +616,12 @@ static int games_have_object(void *ctx, const char *name)
 static void open_game_discs(GameDiscs *g)
 {
     char proto[MAX_PATH];
-    char folders[MAX_GAME_DISCS][MAX_PATH];
     char image[MAX_PATH];
     char *slash;
     int i;
 
     g->count = 0;
     proto_disc_folder(proto, sizeof(proto));
-    snprintf(folders[1], sizeof(folders[1]), "%s\\1999-07-14", proto);
     slash = strrchr(proto, '\\');
 
     if (slash == NULL)
@@ -633,11 +630,12 @@ static void open_game_discs(GameDiscs *g)
     }
 
     strcpy(slash + 1, "disc");
-    snprintf(folders[0], sizeof(folders[0]), "%s", proto);
 
     for (i = 0; i < MAX_GAME_DISCS; i++)
     {
-        ProtoBigFile *bf = proto_disc_image_in(folders[i], image, sizeof(image)) ? proto_bigfile_open(image) : NULL;
+        int found = (i == 0) ? proto_disc_image_in(proto, image, sizeof(image)) :
+            proto_disc_dated("1999-07-14", image, sizeof(image));
+        ProtoBigFile *bf = found ? proto_bigfile_open(image) : NULL;
 
         if (bf != NULL)
         {
@@ -905,6 +903,31 @@ static int extract_maps(const char *date, const char *image, ProtoAreasProgress 
     return 1;
 }
 
+/* The maps of that prototype are all there, from this version's extraction. */
+static int maps_are_ready(const char *date)
+{
+    char path[MAX_PATH];
+    char line[128];
+    int version = 0;
+    FILE *f;
+
+    proto_areas_folder(date, path, sizeof(path));
+    strncat(path, "\\" INDEX_NAME, sizeof(path) - strlen(path) - 1);
+    f = fopen(path, "r");
+
+    while ((f != NULL) && (fgets(line, sizeof(line), f) != NULL))
+    {
+        sscanf(line, "version %d", &version);
+    }
+
+    if (f != NULL)
+    {
+        fclose(f);
+    }
+
+    return (version >= INDEX_VERSION) && (proto_areas_read(date, NULL, NULL, NULL) >= 0);
+}
+
 int proto_areas_extract(ProtoAreasProgress progress, void *ctx, char *report, size_t reportSize)
 {
     char proto[MAX_PATH];
@@ -927,46 +950,26 @@ int proto_areas_extract(ProtoAreasProgress progress, void *ctx, char *report, si
     {
         do
         {
-            char folder[MAX_PATH];
             char image[MAX_PATH];
+            char path[MAX_PATH];
             char date[PROTO_DATE_SIZE];
+            int dated = archive_date(found.cFileName, date, sizeof(date)) && (strcmp(date, found.cFileName) == 0);
 
-            if (!(found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || (found.cFileName[0] == '.') ||
-                !archive_date(found.cFileName, date, sizeof(date)) || (strcmp(date, found.cFileName) != 0))
+            snprintf(path, sizeof(path), "%s\\%s", proto, found.cFileName);
+
+            /* a disc can also be in the proto folder itself */
+            if (!(found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
+            {
+                snprintf(image, sizeof(image), "%s", path);
+                dated = 0;
+            }
+            else if ((found.cFileName[0] == '.') || !proto_disc_image_in(path, image, sizeof(image)))
             {
                 continue;
             }
 
-            if (proto_areas_read(date, NULL, NULL, NULL) >= 0)
-            {
-                char path[MAX_PATH];
-                char line[128];
-                int version = 0;
-                FILE *f;
-
-                proto_areas_folder(date, path, sizeof(path));
-                strncat(path, "\\" INDEX_NAME, sizeof(path) - strlen(path) - 1);
-                f = fopen(path, "r");
-
-                while ((f != NULL) && (fgets(line, sizeof(line), f) != NULL))
-                {
-                    sscanf(line, "version %d", &version);
-                }
-
-                if (f != NULL)
-                {
-                    fclose(f);
-                }
-
-                if (version >= INDEX_VERSION)
-                {
-                    continue;
-                }
-            }
-
-            snprintf(folder, sizeof(folder), "%s\\%s", proto, found.cFileName);
-
-            if (proto_disc_image_in(folder, image, sizeof(image)))
+            /* a folder named by its date is that prototype's. For any other name, the disc has the date */
+            if ((dated || proto_disc_date(image, date, sizeof(date))) && !maps_are_ready(date))
             {
                 extract_maps(date, image, progress, ctx, report, reportSize);
             }

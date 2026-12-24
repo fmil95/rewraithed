@@ -33,6 +33,15 @@ const char *proto_disc_name(ProtoDisc disc);
  * that no other build has tell which disc it is. */
 int proto_disc_locate(ProtoDisc disc, char *image, size_t imageSize, char *problem, size_t problemSize);
 
+/* The day when a disc's build was made, "1999-04-14": the date that the disc has for
+ * its BIGFILE.DAT. 0 if it has none. A player can name the image and its folder at will. */
+#define PROTO_DATE_SIZE 16
+int proto_disc_date(const char *image, char *date, size_t size);
+
+/* The disc of that day: 1 and its image's path. The folder with that name comes first,
+ * then any disc with that date in the proto folder or one of its folders. */
+int proto_disc_dated(const char *date, char *image, size_t imageSize);
+
 /* A file of an image's BIGFILE.DAT by its game path: malloc'd, NULL if
  * absent or unreadable. */
 unsigned char *proto_disc_read(const char *image, const char *gamePath, long *size);

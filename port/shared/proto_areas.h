@@ -3,7 +3,8 @@
  *
  * The launcher's "Load Earlier Areas" unpacks each prototype's archive
  * (.7z or .zip, named with its date) in the proto folder next to the game into
- * a folder named by that date (proto\1999-06-18), then copies every map of its
+ * a folder named by that date (proto\1999-06-18). A disc that is there already can be
+ * in any folder: it has its date itself. Then it copies every map of each
  * disc's BIGFILE.DAT to proto\<date>\areas\kain2\area\<area>\bin\<unit>.drm
  * (and .crm, .snf, .smf), and the objects those maps name, with an index of
  * them. The game then serves those
@@ -15,7 +16,8 @@
 
 #include <stddef.h>
 
-#define PROTO_DATE_SIZE 16
+#include "proto_disc.h"  /* PROTO_DATE_SIZE */
+
 #define PROTO_UNIT_SIZE 16
 
 /* "<proto folder>\<date>\areas" */
