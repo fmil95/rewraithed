@@ -214,6 +214,13 @@ static G2AnimKeylist april_keylist = {
 };
 static G2AnimKeylist *spirit_keylist;
 
+/* Raziel's object has no cast animation for it */
+static void switch_off(void)
+{
+    enabled = 0;
+    player_object.numAnims = 230;
+}
+
 static void reset(const char *name)
 {
     gameTrackerX.playerInstance = NULL;
@@ -233,7 +240,7 @@ static void reset(const char *name)
     devour_energy = 0;
     force_posts = 0;
     enabled = 1;
-    abilities = 0x1FC0000;  /* glyphs 1 to 7 */
+    abilities = 0x2000000;
     debugRazielFlags3 = 0;
     fail_allocation = 0;
     reaver_calls = 0;
@@ -357,11 +364,6 @@ static void advance(int clock, int delta)
 int port_has_flag(const char *name)
 {
     return strcmp(name, "-uncut") == 0;
-}
-
-int port_cut_spirit_on(void)
-{
-    return enabled;
 }
 
 static Target *body_target(const Instance *body)
@@ -895,7 +897,7 @@ static void check_interruption(void)
         switch (reason)
         {
         case 0: break;
-        case 1: enabled = 0; break;
+        case 1: switch_off(); break;
         case 2: gameTrackerX.gameData.asmData.MorphType = 1; break;
         case 3: t->body.flags |= 0x20; break;
         case 4:
@@ -987,7 +989,7 @@ static void check_absorption_collision(void)
     CHECK(player.position.x == 0 && player.position.y == 0);
 
     reset("ordinary collision and soul absorption with Spirit disabled");
-    enabled = 0;
+    switch_off();
     t = target(0, 2, 4096, 100, 90);
     MON_BirthSoul(&t->body, 1);
     collide_soul_with_player(&t->soul);
@@ -1114,22 +1116,12 @@ static void check_cast_steps(void)
     CHECK(player.anim.section[0].speedAdjustment == 4096);
     CHECK(steps->nextAnim == &sunlight[3] && sound.nextAnim == NULL && sunlight[3].nextAnim == NULL);
 
-    for (int off = 0; off < 2; off++)
-    {
-        reset(off ? "no keylist 230: the Spirit Glyph is off" : "ordinary Sound Glyph cast with Spirit disabled");
-        if (off)
-        {
-            player_object.numAnims = 230;
-            CHECK(port_uncut_glyphs() == 7 && port_uncut_spirit_ability() == 0);
-        }
-        else
-        {
-            enabled = 0;
-        }
-        switch_calls = 0;
-        CHECK(port_uncut_spirit_cast(&player, &sound, &sunlight[0]) == &sound && sound.nextAnim == NULL);
-        CHECK(switch_calls == 3 && switched[0] == &sound_pose && switched[2] == &sound_pose);
-    }
+    reset("no keylist 230: the Spirit Glyph is off");
+    switch_off();
+    CHECK(port_uncut_glyphs() == 7 && port_uncut_spirit_ability() == 0);
+    switch_calls = 0;
+    CHECK(port_uncut_spirit_cast(&player, &sound, &sunlight[0]) == &sound && sound.nextAnim == NULL);
+    CHECK(switch_calls == 3 && switched[0] == &sound_pose && switched[2] == &sound_pose);
 }
 
 /* At the ring trigger, the rest of the cast keylist slows so that it ends as
@@ -1386,8 +1378,8 @@ static void check_scream(void)
 /* The menu's slots put the Spirit Glyph between the Sunlight (6) and plane
  * shift (7) glyphs. The test checks the step left and right with its wrap,
  * and July's seven slots with the Spirit Glyph off. Raziel knows it once he
- * knows glyphs 1 to 7 (a cheat code's glyph counts). Until then its slot
- * shows the dot of an unknown glyph. */
+ * has it from its altar, and no number of other glyphs gives it. Until then its
+ * slot shows the dot of an unknown glyph. */
 static void check_menu_and_unlock(void)
 {
     static const int order[8] = {1, 2, 3, 4, 5, 6, 8, 7};
@@ -1404,7 +1396,7 @@ static void check_menu_and_unlock(void)
     }
 
     reset("July's seven slots with the Spirit Glyph off");
-    enabled = 0;
+    switch_off();
     CHECK(port_uncut_glyphs() == 7 && port_uncut_glyph_step() == 585);
     for (int glyph = 1; glyph <= 7; glyph++)
     {
@@ -1412,17 +1404,9 @@ static void check_menu_and_unlock(void)
         CHECK(port_uncut_glyph_turn(glyph, 1) == glyph % 7 + 1);
     }
 
-    reset("the Spirit Glyph is known once glyphs 1 to 7 are");
+    reset("the Spirit Glyph is known by itself");
     CHECK(port_uncut_spirit_ability() == (1 << 25));
-    for (int glyph = 1; glyph <= 7; glyph++)
-    {
-        abilities = 0x1FC0000 & ~(1UL << (glyph + 17));
-        CHECK(port_uncut_spirit_ability() == 0 && port_uncut_glyphs() == 8);
-        debugRazielFlags3 = 1UL << (glyph + 17);  /* the glyph's cheat code */
-        CHECK(port_uncut_spirit_ability() == (1 << 25));
-        debugRazielFlags3 = 0;
-    }
-    abilities = 0;
+    abilities = debugRazielFlags3 = 0x1FC0000;      /* glyphs 1 to 7, and their cheat codes */
     CHECK(port_uncut_spirit_ability() == 0 && port_uncut_slot_glyph(6) == 8);
 }
 
@@ -1541,7 +1525,7 @@ static void check_save_and_debug_gate(void)
 static void check_vanilla_glyph(void)
 {
     reset("ordinary Force Glyph with Spirit disabled");
-    enabled = 0;
+    switch_off();
     port_uncut_spirit_begin();
     Target *t = target(0, 2, 4096, 250, 0);
 

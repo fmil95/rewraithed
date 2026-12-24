@@ -237,6 +237,29 @@ int event_object(Drm *d, long ev, int type, int number, long unit, long id)
     return n;
 }
 
+long add_part_event(Drm *d, int number, const Part *part, int parts, int *index)
+{
+    long ev, unit = g32(d, L_UNIT_ID);
+    int i;
+
+    if (find_event(d, number) != 0)
+    {
+        return 0;
+    }
+
+    ev = add_event(d, number);
+
+    for (i = 0; i < parts; i++)
+    {
+        long it = (part[i].name != NULL) ? find_intro(d, part[i].name, part[i].num) : 0;
+
+        index[part[i].object] = event_object(d, ev, part[i].type, (part[i].name != NULL) ? 0 : part[i].num,
+                                             (part[i].unit != 0) ? part[i].unit : unit, (it != 0) ? g32(d, it + 0x14) : 0);
+    }
+
+    return ev;
+}
+
 int move_event_objects(Drm *d, int type, long from, long to, int *others)
 {
     long events = ptr(d, L_EVENTS), n = (events != 0) ? g32(d, events) : 0, i, k;
@@ -369,9 +392,16 @@ void add_action(Drm *d, long ev, const short *condition, int conditionWords, con
 
 void set_script(Drm *d, long ev, long field, int action, const short *w, int words)
 {
-    long code = new_script(d, w, words, NULL);
+    long code = new_script(d, w, words, NULL), list = ptr(d, ev + field);
 
-    p32(d, ptr(d, ev + field) + action * 4, code);
+    if ((list == 0) || (action >= d->body[ev + 4]))
+    {
+        d->bad = 1;
+        return;
+    }
+
+    p32(d, list + action * 4, code);
+    add_reloc(d, list + action * 4);
 }
 
 int renumber_intros(Drm *d, long first)
@@ -390,6 +420,17 @@ int renumber_intros(Drm *d, long first)
             {
                 p32(d, ob + O_ID, first + (it - intros) / INTRO_SIZE);
             }
+        }
+    }
+
+    /* a door that is a terrain group knows the object that moves it */
+    for (i = 0; (i < g32(d, T(d) + T_NUMTREES)) && !d->bad; i++)
+    {
+        long mover = ptr(d, T(d) + T_TREES) + i * TREE_SIZE + 0x1C, it = (g32(d, mover) != 0) ? intro_of(d, g32(d, mover)) : 0;
+
+        if (it != 0)
+        {
+            p32(d, mover, first + (it - intros) / INTRO_SIZE);
         }
     }
 
@@ -508,6 +549,29 @@ int edit_words(short *w, int n, const Edit *edit, int edits)
     }
 
     return n;
+}
+
+int edit_script(Drm *d, long ev, long field, const Edit *edit, int edits)
+{
+    int n = 0, more = 0, i;
+    short *w = script_words(d, ptr(d, ptr(d, ev + field)), &n), *longer;
+
+    for (i = 0; i < edits; i++)
+    {
+        more += (edit[i].withWords > 0) ? edit[i].withWords : 0;
+    }
+
+    longer = (w != NULL) ? (short *)realloc(w, (size_t)(n + more + 1) * sizeof(*w)) : NULL;
+    n = (longer != NULL) ? edit_words(longer, n, edit, edits) : -1;
+
+    if (n > 0)
+    {
+        set_script(d, ev, field, 0, longer, n);
+    }
+
+    free((longer != NULL) ? longer : w);
+
+    return (n > 0) && !d->bad;
 }
 
 /* the scene joins the event: 1, or 0 if it is not as expected */
@@ -780,6 +844,21 @@ int copy_intro(Drm *d, long it, Drm *s, long intro, const Turn *turn)
     }
 
     return !d->bad && !s->bad;
+}
+
+int copy_object(Drm *d, long it, Drm *s, const char *name, int num, const short at[3])
+{
+    long intro = find_intro(s, name, num);
+    Turn turn = { { 0, 0, 0 }, { 0, 0, 0 }, 0, 0 };
+    int k;
+
+    for (k = 0; k < 3; k++)
+    {
+        turn.from[k] = g16(s, intro + 0x20 + k * 2);
+        turn.to[k] = (at[0] != 0) ? at[k] : turn.from[k];
+    }
+
+    return (intro != 0) && copy_intro(d, it, s, intro, &turn);
 }
 
 void add_plan_marker(Drm *d, const short at[3], int id)

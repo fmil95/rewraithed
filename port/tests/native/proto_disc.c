@@ -16,11 +16,14 @@
 
 #define SECTOR      2048
 #define BIG_LBA     18
-#define IMAGE_SIZE  (64 * SECTOR)
+#define IMAGE_SIZE  (96 * SECTOR)
 
-/* the early builds' hashes of \kain2\area\city\bin\city12.drm and city16.drm */
+/* the early builds' hashes of \kain2\area\city\bin\city12.drm and city16.drm,
+ * and of mrlock\bin\mrlock7.drm and mrlock8.drm */
 #define HASH_CITY12 0xDA952D30u
 #define HASH_CITY16 0xDA972D30u
+#define HASH_MRLOCK7 0xF2E705D8u
+#define HASH_MRLOCK8 0xF2E785D8u
 
 static unsigned char image[IMAGE_SIZE];
 static unsigned char *const big = image + BIG_LBA * SECTOR;
@@ -74,18 +77,28 @@ static void drop(const char *folder)
     rmdir(path);
 }
 
-/* an early build: one flat table of 24-byte entries */
-static void save_early(const char *folder, unsigned city12, unsigned city16)
+/* an early build: one flat table of 24-byte entries, here of two rooms */
+static void save_two(const char *folder, unsigned hash, unsigned size, unsigned otherHash, unsigned otherSize)
 {
     new_image();
     put(big, 2);
-    put(big + 4, HASH_CITY12);
-    put(big + 8, city12);
+    put(big + 4, hash);
+    put(big + 8, size);
     put(big + 16, SECTOR);
-    put(big + 28, HASH_CITY16);
-    put(big + 32, city16);
+    put(big + 28, otherHash);
+    put(big + 32, otherSize);
     put(big + 40, 16 * SECTOR);
     save(folder);
+}
+
+static void save_early(const char *folder, unsigned city12, unsigned city16)
+{
+    save_two(folder, HASH_CITY12, city12, HASH_CITY16, city16);
+}
+
+static void save_caves(const char *folder, unsigned mrlock7, unsigned mrlock8)
+{
+    save_two(folder, HASH_MRLOCK7, mrlock7, HASH_MRLOCK8, mrlock8);
 }
 
 /* a later build: one directory. The glyphs' costs are at 4 in the tune data. */
@@ -242,11 +255,21 @@ int main(void)
     missing(PROTO_DISC_APRIL, "April 14, 1999");
     save_later("spring", 0);
     assert(is_in(PROTO_DISC_FEBRUARY, "winter") && is_in(PROTO_DISC_APRIL, "spring"));
+    missing(PROTO_DISC_FEBRUARY_16, "February 16, 1999");
+
+    /* the two of February differ in the caves, which are smaller in the first */
+    save_caves("caves", 71310, 80562);
+    missing(PROTO_DISC_FEBRUARY_16, "February 16, 1999");
+    save_caves("caves", 77382, 78130);
+    missing(PROTO_DISC_FEBRUARY_16, "February 16, 1999");
+    save_caves("caves", 77382, 80562);
+    assert(is_in(PROTO_DISC_FEBRUARY_16, "caves") && is_in(PROTO_DISC_FEBRUARY, "winter"));
 
     drop("january");
     drop("july");
     drop("spring");
     drop("winter");
+    drop("caves");
 
     maps_of_each_disc();
     snprintf(path, sizeof(path), "rm -rf %s", root);

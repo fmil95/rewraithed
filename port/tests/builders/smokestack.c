@@ -152,7 +152,7 @@ static void test_heights(void)
 {
     enum { ALL = 1 + COUNT(contents) + MARKERS };
     static const struct { const char *name; int num, up; } want[] = { { "sluagh", 1, -640 }, { "sluagh", 2, -640 }, { "ronin", 1, -15 }, { "ronin", 2, -355 },
-        { "boldasd", 1, 0 }, { "boldasd", 2, 166 }, { "boldasd", 5, 188 }, { "boldasd", 6, 121 }, { "blaze", 2, -811 }, { "blaze", 3, -811 } };
+        { "boldasd", 1, 0 }, { "boldasd", 2, 166 }, { "boldasd", 5, 188 }, { "boldasd", 6, 121 }, { "blaze", 2, -721 }, { "blaze", 3, -721 } };
     SmallObject all[ALL] = { { "raziel", 0, 1, { 0 }, 0 } };
     SmallRoom before = { "mrlock2", 0, NULL, 0, all, ALL, 0, 0 }, after = { "mrlock2", 9, NULL, 0, all, 1, 0, 1 };
     Drm d, disc;
@@ -163,7 +163,7 @@ static void test_heights(void)
         all[i] = (SmallObject){ (i <= COUNT(contents)) ? contents[i - 1].name : "gone", (i <= COUNT(contents)) ? contents[i - 1].num : i, 100 + i, { i, i, -5000 }, 0 };
     }
 
-    scenario = "the objects stand on February's floor";
+    scenario = "the objects stand on April's floor";
     small_room(&disc, &before);
     small_room(&d, &after);
     CHECK(take_place(&d, &disc, "mrlock2", &canyon, 0, 2) != 0);
@@ -177,6 +177,59 @@ static void test_heights(void)
     drm_free(&disc);
 }
 
+/* The disc's fires have their fireplaces in the groups 2, 3 and 5. In the new room each fire is somewhere else. */
+static void test_fireplaces(void)
+{
+#define HEARTH(x, y, z)     { { { (x) - 300, y, z }, { (x) + 300, y, z }, { (x) + 300, y, (z) + 200 }, { (x) - 300, y, (z) + 200 } }, 0, NULL }
+    static const Piece4 floor[] = { HEARTH(0, 0, 0) }, disc_piece[] = { HEARTH(0, 0, 0), HEARTH(-9000, -9000, 100), HEARTH(-9000, -9100, 100), HEARTH(-1500, -13000, 900), HEARTH(-4500, -9900, 900) };
+    static const SmallObject old_fire[] = { { "blaze", 1, 1, { -9000, -9000, 130 }, 0 }, { "blaze", 2, 2, { -1500, -13000, 1130 }, 0 }, { "blaze", 3, 3, { -4500, -9900, 1130 }, 0 } };
+    static const SmallObject fire[] = { { "blaze", 1, 1, { -9000, -9000, 130 }, 0 }, { "blaze", 2, 2, { 700, 800, 330 }, 0 }, { "blaze", 3, 3, { -700, 800, 330 }, 0 } };
+    static const SmallRoom before = { "mrlock2", 0, disc_piece, COUNT(disc_piece), old_fire, 3, 5, 0 }, after = { "mrlock2", 0, floor, 1, fire, 3, 0, 0 };
+    static const struct { int group, face, faces, x, y, z; } want[] = { { 2, 2, 2, -9000, -9000, 100 }, { 3, 4, 2, -9000, -9100, 100 }, { 5, 6, 4, 700, 800, 100 }, { 5, 6, 4, -700, 800, 100 } };
+    static const int box[6] = { -10000, -14000, 0, 0, 0, 2000 };
+    Drm d, disc;
+    int i, k, at[3];
+
+    scenario = "a flame has its fireplace under it";
+    small_room(&disc, &before);
+    small_room(&d, &after);
+    add_empty_groups(&d, 0, 5);
+
+    for (i = 0; i < 3; i++)     /* the disc's groups have these faces */
+    {
+        put_tree(&disc, want[i].group, want[i].face, want[i].faces, box, 0, want[i].group);
+    }
+
+    CHECK(add_fireplaces(&d, &disc) && !d.bad && (g32(&d, T(&d) + T_NUMFACES) == 2 + 8));
+
+    for (i = 0; i < COUNT(want); i++)
+    {
+        long tree = find_tree(&d, want[i].group), leaf;
+        int seen = 0;
+
+        for (leaf = ptr(&d, tree + 4); leaf < ptr(&d, tree + 8); leaf += LEAF_SIZE)
+        {
+            for (k = 0; k < g16(&d, leaf + 0xC); k++)
+            {
+                corner(&d, ptr(&d, leaf + 8) + k * FACE_SIZE, 0, at);
+                seen += (at[0] == want[i].x - 300) && (at[1] == want[i].y) && (at[2] == want[i].z);
+            }
+        }
+
+        CHECK(seen == 2);       /* both halves of a piece start at its low corner */
+    }
+
+    drm_free(&d);
+
+    scenario = "a canyon without a fire";
+    small_room(&d, &after);
+    add_empty_groups(&d, 0, 5);
+    p32(&d, find_intro(&d, "blaze", 3) + 0x10, 9);
+    CHECK(!add_fireplaces(&d, &disc));
+    drm_free(&d);
+    drm_free(&disc);
+}
+
 /* the places where ronin 2 walks, and the door's name */
 static void test_walk_and_name(void)
 {
@@ -185,7 +238,7 @@ static void test_walk_and_name(void)
     Drm d, disc;
     int i;
 
-    scenario = "ronin 2 walks on February's floor";
+    scenario = "ronin 2 walks on April's floor";
     small_room(&disc, &plan);
     small_room(&d, &plan);
 
@@ -201,7 +254,7 @@ static void test_walk_and_name(void)
 
     for (i = 0; i < 6; i++)
     {
-        static const short z[6] = { -5574, -4590, -5239, -5298, -5173, -5230 };
+        static const short z[6] = { -5574, -4692, -5149, -5298, -5173, -5230 };
         long at = ptr(&d, L_PLAN_MARKERS + 4) + i * 8;
 
         CHECK((g16(&d, at) == -3700) && (g16(&d, at + 2) == ((i == 0) ? -14000 : -12000)) && (g16(&d, at + 4) == z[i]) && (g16(&d, at + 6) == 1 + i));
@@ -226,6 +279,7 @@ int main(void)
     test_shape();
     test_door();
     test_heights();
+    test_fireplaces();
     test_walk_and_name();
     scenario = "each image has its own place";
 

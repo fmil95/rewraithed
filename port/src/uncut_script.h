@@ -119,6 +119,10 @@ typedef struct
     long unit;                  /* 0: the disc room itself */
 } Part;
 
+/* A new event with the objects of `part`, which this room has too: `index` gets
+ * their numbers. 0 if the event is there already. */
+long add_part_event(Drm *d, int number, const Part *part, int parts, int *index);
+
 /* The words of a script of the disc room's event `number`: malloc'd, or NULL.
  * The script is in the list at `field` (E_CONDITIONS or E_ACTIONS). The disc's
  * object that `part[k]` names becomes object `index[part[k].object]`.
@@ -152,6 +156,10 @@ typedef struct
  * statement that is not there. `w` has room for all of the new words. */
 int edit_words(short *w, int n, const Edit *edit, int edits);
 
+/* The same for the first script in the event's list at `field` (E_CONDITIONS or
+ * E_ACTIONS): 1, or 0. */
+int edit_script(Drm *d, long ev, long field, const Edit *edit, int edits);
+
 /* An action of the disc room's event `number` joins the event with its
  * condition. The objects are as in disc_words, and `edit` has the changes of the
  * action. 1, or 0 */
@@ -180,8 +188,8 @@ int add_pieces(Drm *d, long ev, const short *w, int n, const Piece *piece, int p
 /* the intro with the UniqueID `id`, or 0 */
 long intro_of(Drm *d, long id);
 
-/* The unit's intros take the UniqueIDs from `first` on, also in its scripts.
- * 1, or 0 for a unit with no intros. */
+/* The unit's intros take the UniqueIDs from `first` on, also in its scripts and
+ * its terrain groups. 1, or 0 for a unit with no intros. */
 int renumber_intros(Drm *d, long first);
 
 /* the intro `name` with number `num`, or 0 */
@@ -207,6 +215,10 @@ typedef struct
  * 0 for one with a signal or another kind of path. A path that turns the
  * object needs an angle of 0. The copy keeps its UniqueID. */
 int copy_intro(Drm *d, long it, Drm *s, long intro, const Turn *turn);
+
+/* A copy at `it` of the object `name`, `num` of the room `s`, as copy_intro has it.
+ * `at` is its new place. It starts with 0 for the old one. */
+int copy_object(Drm *d, long it, Drm *s, const char *name, int num, const short at[3]);
 
 /* a place that monsters go to: they know it by `id`, in their intros' data */
 void add_plan_marker(Drm *d, const short at[3], int id);

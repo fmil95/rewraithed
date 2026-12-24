@@ -3,6 +3,9 @@
  * get their stream portals and signals. Both rooms show the right textures
  * through them.
  *
+ * The game draws a room only inside its doorway, and only beside the room that
+ * Raziel is in. A part that is seen from elsewhere also goes into the other room.
+ *
  * Video memory holds the textures of one room (the .crm of the room that
  * Raziel is in). The rooms next to it are drawn from the same block, so it
  * must have their images where their texture entries look. Rooms that were
@@ -10,8 +13,8 @@
  *
  * Called from uncut_lair_retreat.c, uncut_oracle_route.c, uncut_smokestack.c,
  * uncut_morlock_caves.c, uncut_morlock_water.c, uncut_routes.c,
- * uncut_turel_water.c, uncut_undercity.c and uncut_undercity_rooms.c, which
- * change copies of the rooms at start-up.
+ * uncut_spirit_forge.c, uncut_turel_water.c, uncut_undercity.c and
+ * uncut_undercity_rooms.c, which change copies of the rooms at start-up.
  */
 #include <math.h>
 #include <stdio.h>
@@ -600,16 +603,22 @@ static void fit_bounds(Drm *d, long leaf)
     put_bounds(d, leaf, box);
 }
 
+/* a leaf with the faces from `face` on */
+static void put_leaf(Drm *d, long leaf, long face, long faces, const int box[6])
+{
+    p32(d, leaf + 8, ptr(d, T(d) + T_FACES) + face * FACE_SIZE);
+    add_reloc(d, leaf + 8);
+    p16(d, leaf + 0xC, (int)faces);
+    p16(d, leaf + 0xE, 2);
+    put_bounds(d, leaf, box);
+}
+
 void put_tree(Drm *d, long index, long face, int faces, const int box[6], int flags, int id)
 {
     long leaf = append(d, LEAF_SIZE), tree = ptr(d, T(d) + T_TREES) + index * TREE_SIZE;
     int k;
 
-    p32(d, leaf + 8, ptr(d, T(d) + T_FACES) + face * FACE_SIZE);
-    add_reloc(d, leaf + 8);
-    p16(d, leaf + 0xC, faces);
-    p16(d, leaf + 0xE, 2);
-    put_bounds(d, leaf, box);
+    put_leaf(d, leaf, face, faces, box);
 
     for (k = 0; k < 3; k++)
     {
@@ -639,6 +648,306 @@ void add_empty_groups(Drm *d, int after, int n)
     }
 
     p32(d, T(d) + T_NUMTREES, g32(d, T(d) + T_NUMTREES) + n);
+}
+
+/* The part of a room that copy_part or take_group takes */
+typedef struct
+{
+    Drm *from;
+    long tree;                  /* its terrain group in `from` */
+    const short *at, *look;
+    double back;                /* how far behind the plane a corner can be, in lengths of `look` */
+    int shift[3];
+    long *vertex, *entry;       /* the new number of each vertex and texture entry of `from`, or -1 */
+    long vertices, entries, faces, leaves;
+} RoomPart;
+
+#define PLANE_SLACK     10      /* a ring of corners is not exactly flat */
+
+static int in_front(const RoomPart *p, long face)
+{
+    int at[3], k, i, in = is_drawn(p->from, face);
+
+    for (k = 0; (k < 3) && in; k++)
+    {
+        double far = 0;
+
+        face_corner(p->from, face, k, at);
+
+        for (i = 0; i < 3; i++)
+        {
+            far += (double)(at[i] - p->at[i]) * p->look[i];
+        }
+
+        in = (far >= -p->back);
+    }
+
+    return in;
+}
+
+/* Goes through the part's faces, one leaf after the other. The first time (no
+ * `d`) it counts and numbers. Then it writes them to `d`, from vertex `nv`, face
+ * `nf`, texture entry `ne` and leaf `leaf` on. */
+static void walk_part(RoomPart *p, Drm *d, long nv, long nf, long ne, long leaf)
+{
+    Drm *from = p->from;
+    long at = ptr(from, p->tree + 4), end = ptr(from, p->tree + 8);
+    long numVertices = g32(from, T(from) + T_NUMVERTICES), start = ptr(from, T(from) + T_TEXSTART);
+    long numEntries = (ptr(from, T(from) + T_TEXEND) - start) / ENTRY_SIZE;
+    int box[6], c[3], i, k;
+
+    p->faces = 0;
+    p->leaves = 0;
+
+    for (; (at < end) && !from->bad; at += LEAF_SIZE)
+    {
+        long first = p->faces;
+
+        for (i = 0; (i < g16(from, at + 0xC)) && !from->bad; i++)
+        {
+            long face = ptr(from, at + 8) + i * FACE_SIZE, entry = (g16(from, face + 10) & 0xFFFF) / ENTRY_SIZE, to;
+
+            if (!in_front(p, face))
+            {
+                continue;
+            }
+
+            if (entry >= numEntries)
+            {
+                from->bad = 1;
+                return;
+            }
+
+            if (p->entry[entry] < 0)
+            {
+                p->entry[entry] = p->entries++;
+            }
+
+            for (k = 0; k < 3; k++)
+            {
+                long v = g16(from, face + k * 2) & 0xFFFF;
+
+                if (v >= numVertices)
+                {
+                    from->bad = 1;
+                    return;
+                }
+
+                if (p->vertex[v] < 0)
+                {
+                    p->vertex[v] = p->vertices++;
+                }
+
+                if (d != NULL)
+                {
+                    long morph = ptr(d, T(d) + T_MORPHCOLOR), other = ptr(from, T(from) + T_MORPHCOLOR), n = nv + p->vertex[v];
+
+                    to = ptr(d, T(d) + T_VERTICES) + n * VERTEX_SIZE;
+                    memcpy(d->body + to, from->body + ptr(from, T(from) + T_VERTICES) + v * VERTEX_SIZE, VERTEX_SIZE);
+                    p16(d, to, g16(d, to) + p->shift[0]);
+                    p16(d, to + 2, g16(d, to + 2) + p->shift[1]);
+                    p16(d, to + 4, g16(d, to + 4) + p->shift[2]);
+                    p16(d, ptr(d, T(d) + T_FACES) + (nf + p->faces) * FACE_SIZE + k * 2, (int)n);
+
+                    if ((morph != 0) && (other != 0))
+                    {
+                        p16(d, morph + n * 2, g16(from, other + v * 2));
+                    }
+                }
+            }
+
+            if (d != NULL)
+            {
+                to = ptr(d, T(d) + T_FACES) + (nf + p->faces) * FACE_SIZE;
+                p16(d, to + 6, g16(from, face + 6));
+                p16(d, to + 10, (int)((ne + p->entry[entry]) * ENTRY_SIZE));
+                memcpy(d->body + ptr(d, T(d) + T_TEXSTART) + (ne + p->entry[entry]) * ENTRY_SIZE, from->body + start + entry * ENTRY_SIZE, ENTRY_SIZE);
+                set_normal(d, nf + p->faces);
+            }
+
+            p->faces++;
+        }
+
+        if (p->faces == first)
+        {
+            continue;
+        }
+
+        if (d != NULL)
+        {
+            face_corner(d, ptr(d, T(d) + T_FACES) + (nf + first) * FACE_SIZE, 0, c);
+
+            for (k = 0; k < 6; k++)
+            {
+                box[k] = c[k % 3];
+            }
+
+            put_leaf(d, leaf + p->leaves * LEAF_SIZE, nf + first, p->faces - first, box);
+            fit_bounds(d, leaf + p->leaves * LEAF_SIZE);
+        }
+
+        p->leaves++;
+    }
+}
+
+/* The new leaves join a group's tree. `n` new nodes over the old root lead to it
+ * and to them. The game goes to both sides of such a node, as its
+ * plane divides nothing. The middle stays: the game puts the room around it. */
+static void join_leaves(Drm *d, long tree, long n)
+{
+    long root = ptr(d, tree), old = root + n * NODE_SIZE, leaf = ptr(d, tree + 8) - n * LEAF_SIZE, i;
+    int s, k;
+
+    for (i = 0; (i < n) && !d->bad; i++)
+    {
+        long node = root + i * NODE_SIZE;
+
+        for (s = 0; s < 2; s++)
+        {
+            long child = 2 * i + 1 + s;
+
+            p32(d, node + 0x14 + s * 4, (child < n) ? root + child * NODE_SIZE : (child == n) ? old : leaf + (child - n - 1) * LEAF_SIZE);
+            add_reloc(d, node + 0x14 + s * 4);
+        }
+
+        p16(d, node + 0xE, 1);
+
+        for (k = 0; k < 4; k++)
+        {
+            p16(d, node + 0x24 + k * 2, (k & 1) ? -1 : 1);
+        }
+    }
+
+    for (s = 0; (s < 2) && !d->bad; s++)        /* the material realm's sphere, then the spectral one's */
+    {
+        long sphere = old + s * ((g16(d, old + 0xE) & 2) ? 0x28 : 0x1C);
+        double r = g16(d, sphere + 6) & 0xFFFF;
+
+        for (i = 0; i < n; i++)
+        {
+            double square = 0, by;
+
+            for (k = 0; k < 3; k++)
+            {
+                by = g16(d, leaf + i * LEAF_SIZE + k * 2) - g16(d, sphere + k * 2);
+                square += by * by;
+            }
+
+            by = sqrt(square) + (g16(d, leaf + i * LEAF_SIZE + 6) & 0xFFFF);
+            r = (by > r) ? by : r;
+        }
+
+        for (i = 0; i < n; i++)
+        {
+            memcpy(d->body + root + i * NODE_SIZE + s * 0x1C, d->body + sphere, 6);
+            p16(d, root + i * NODE_SIZE + s * 0x1C + 6, (int)ceil(r));
+        }
+    }
+}
+
+/* room for `leaves` more leaves at the end of the group `index`, and for the nodes
+ * that lead to them: how many nodes. An empty group gets a tree of its own, as
+ * all empty groups have one leaf together. */
+static long grow_tree(Drm *d, long index, long leaves)
+{
+    long tree = ptr(d, T(d) + T_TREES) + index * TREE_SIZE, root, nodes = leaves - 1;
+
+    if (g16(d, ptr(d, tree + 4) + 0xC) == 0)
+    {
+        append(d, 4);       /* else the end of the list before it is the new root, and moves with it when the tree grows */
+        root = append(d, nodes * NODE_SIZE + leaves * LEAF_SIZE);
+        p32(d, tree, root);
+        p32(d, tree + 4, root + nodes * NODE_SIZE);
+        p32(d, tree + 8, root + nodes * NODE_SIZE + leaves * LEAF_SIZE);
+
+        return nodes;
+    }
+
+    insert(d, ptr(d, tree + 8), leaves * LEAF_SIZE);
+    root = ptr(d, ptr(d, T(d) + T_TREES) + index * TREE_SIZE);
+    insert(d, root, leaves * NODE_SIZE);
+    p32(d, ptr(d, T(d) + T_TREES) + index * TREE_SIZE, root);
+
+    return leaves;
+}
+
+/* the part joins the group `index` of `d`: 1, or 0 */
+static int add_part(Drm *d, long index, RoomPart *p)
+{
+    Drm *from = p->from;
+    long ne = (ptr(d, T(d) + T_TEXEND) - ptr(d, T(d) + T_TEXSTART)) / ENTRY_SIZE, tree = ptr(d, T(d) + T_TREES) + index * TREE_SIZE, nodes;
+    long nv = g32(d, T(d) + T_NUMVERTICES), nf = g32(d, T(d) + T_NUMFACES);
+    long vertices = g32(from, T(from) + T_NUMVERTICES), entries = (ptr(from, T(from) + T_TEXEND) - ptr(from, T(from) + T_TEXSTART)) / ENTRY_SIZE;
+    int done = 0;
+
+    /* a list with nothing in it has no place of its own, where it could grow */
+    if ((vertices < 0) || (entries < 0) || (ne <= 0) || (ptr(d, tree + 4) >= ptr(d, tree + 8)))
+    {
+        return 0;
+    }
+
+    p->back = PLANE_SLACK * sqrt((double)p->look[0] * p->look[0] + (double)p->look[1] * p->look[1] + (double)p->look[2] * p->look[2]);
+    p->vertex = (long *)malloc((size_t)(vertices + 1) * sizeof(long));
+    p->entry = (long *)malloc((size_t)(entries + 1) * sizeof(long));
+
+    if ((p->vertex != NULL) && (p->entry != NULL))
+    {
+        memset(p->vertex, -1, (size_t)vertices * sizeof(long));
+        memset(p->entry, -1, (size_t)entries * sizeof(long));
+        walk_part(p, NULL, 0, 0, 0, 0);
+
+        if ((p->faces > 0) && !from->bad && (nv + p->vertices <= 0x7FFF) && ((ne + p->entries) * ENTRY_SIZE <= 0xFFFF))
+        {
+            grow_terrain(d, (int)p->vertices, (int)p->faces, 0);
+            insert(d, ptr(d, T(d) + T_TEXEND), p->entries * ENTRY_SIZE);
+            nodes = grow_tree(d, index, p->leaves);
+            tree = ptr(d, T(d) + T_TREES) + index * TREE_SIZE;
+
+            if (!d->bad)
+            {
+                walk_part(p, d, nv, nf, ne, ptr(d, tree + 8) - p->leaves * LEAF_SIZE);
+                join_leaves(d, tree, nodes);
+            }
+
+            done = !d->bad && !from->bad;
+        }
+    }
+
+    free(p->vertex);
+    free(p->entry);
+
+    return done;
+}
+
+int copy_part(Drm *d, int num, Drm *from, int there, const short at[3], const short look[3])
+{
+    long portal = find_portal(d, num), other = find_portal(from, there);
+    RoomPart p = { from, ptr(from, T(from) + T_TREES), at, look };
+    int k;
+
+    /* the game puts the lowest corners of the two doorways at one place (STREAM_ConnectStream) */
+    for (k = 0; k < 3; k++)
+    {
+        p.shift[k] = g16(d, portal + 0x18 + k * 2) - g16(from, other + 0x18 + k * 2);
+    }
+
+    return (portal != 0) && (other != 0) && add_part(d, 0, &p);
+}
+
+int take_group(Drm *d, Drm *from, int id, const short at[3], const short look[3], const int shift[3])
+{
+    long tree = find_tree(d, id), other = find_tree(from, id);
+    RoomPart p = { from, other, at, look };
+
+    if ((tree == 0) || (other == 0))
+    {
+        return 0;
+    }
+
+    memcpy(p.shift, shift, sizeof(p.shift));
+    p16(d, tree + 0x12, g16(from, other + 0x12));
+
+    return add_part(d, (tree - ptr(d, T(d) + T_TREES)) / TREE_SIZE, &p);
 }
 
 /* The normal as the lists have it: with x >= 0, and its main axis in the top
@@ -819,13 +1128,10 @@ void name_music(Drm *d, const char *music)
 {
     long at;
 
-    if (g32(d, L_MUSIC) == 0)
-    {
-        at = append(d, 4);
-        p16(d, at, music[0] | (music[1] << 8));
-        p32(d, L_MUSIC, at);
-        add_reloc(d, L_MUSIC);
-    }
+    at = append(d, 4);
+    p16(d, at, music[0] | (music[1] << 8));
+    p32(d, L_MUSIC, at);
+    add_reloc(d, L_MUSIC);
 }
 
 /* --- a prototype's room in the place of the disc's --- */
@@ -859,6 +1165,22 @@ static int name_unit(Drm *d, const char *name)
     return (move_event_objects(d, EVENT_ID_SIGNAL, unit, hash_unit(name), &others) > 0) && (others == 0) && !d->bad;
 }
 
+/* the room's object list. That of a prototype has objects that the disc lacks. */
+static void name_objects(Drm *d, const char *const *object, int objects)
+{
+    long names = append(d, 4);
+    int i;
+
+    p16(d, names, 255);
+    p32(d, 0x8C, names);
+    add_reloc(d, 0x8C);
+
+    for (i = 0; i < objects; i++)
+    {
+        add_object_name(d, object[i]);
+    }
+}
+
 #define MAX_OWN         4       /* objects of the prototype's room */
 
 /* The room's objects are the disc's, then its own, then `more` empty ones: the
@@ -866,8 +1188,8 @@ static int name_unit(Drm *d, const char *name)
  * place of each object that does not come along. */
 static long add_contents(Drm *d, Drm *disc, const Contents *c, int more)
 {
-    long start = find_intro(d, "raziel", 0), intro = ptr(disc, T(disc) + 0x0C), id = c->firstId, it, names;
-    int count = (int)g32(disc, T(disc) + 0x08), had = (int)g32(d, T(d) + 0x08), kept = 0, found = 0, i, k;
+    long start = find_intro(d, "raziel", 0), intro = ptr(disc, T(disc) + 0x0C), it;
+    int count = (int)g32(disc, T(disc) + 0x08), had = (int)g32(d, T(d) + 0x08), kept = 0, found = 0, markers = 0, i, k;
     unsigned char raziel[INTRO_SIZE], mine[MAX_OWN][INTRO_SIZE];
 
     if ((start == 0) || (find_intro(disc, "raziel", 0) == 0) || (had - 1 > MAX_OWN) || (count <= 0) || (count > 100) || (count - 1 - c->contents + had - 1 != c->ids))
@@ -913,7 +1235,7 @@ static long add_contents(Drm *d, Drm *disc, const Contents *c, int more)
         if (content == NULL)
         {
             memcpy(at, raziel + 0x20, sizeof(at));
-            put_intro(d, it, "marker", 1, id++, at);
+            put_intro(d, it, "marker", 1, c->firstId + kept + markers++, at);
             continue;
         }
 
@@ -938,28 +1260,20 @@ static long add_contents(Drm *d, Drm *disc, const Contents *c, int more)
     for (i = 0; (i < kept) && !d->bad; i++, it += INTRO_SIZE)
     {
         memcpy(d->body + it, mine[i], INTRO_SIZE);
-        p32(d, it + 0x14, id++);
+        p32(d, it + 0x14, c->firstId + i);
     }
 
-    /* the prototype's list has objects that the disc lacks */
-    names = append(d, 4);
-    p16(d, names, 255);
-    p32(d, 0x8C, names);
-    add_reloc(d, 0x8C);
-
-    for (i = 0; i < c->objects; i++)
-    {
-        add_object_name(d, c->object[i]);
-    }
+    name_objects(d, c->object, c->objects);
 
     return ((found == c->contents) && !d->bad && !disc->bad) ? it : 0;
 }
 
-long take_place(Drm *d, Drm *disc, const char *name, const Contents *c, int after, int more)
+/* the disc's daylight and number of groups: 1, or 0 */
+static int fit_place(Drm *d, Drm *disc, int after)
 {
     long groups = g32(disc, T(disc) + T_NUMTREES) - g32(d, T(d) + T_NUMTREES);
 
-    if ((groups < 0) || (groups > 16) || !name_unit(d, name))
+    if ((groups < 0) || (groups > 16))
     {
         return 0;
     }
@@ -967,7 +1281,230 @@ long take_place(Drm *d, Drm *disc, const char *name, const Contents *c, int afte
     take_daylight(d, disc);
     add_empty_groups(d, after, (int)groups);
 
-    return add_contents(d, disc, c, more);
+    return !d->bad && !disc->bad;
+}
+
+long take_place(Drm *d, Drm *disc, const char *name, const Contents *c, int after, int more)
+{
+    return (name_unit(d, name) && fit_place(d, disc, after)) ? add_contents(d, disc, c, more) : 0;
+}
+
+int keep_place(Drm *d, Drm *disc, const char *name, long firstId, const char *const *object, int objects, int after)
+{
+    static const int own[] = { EVENT_ID_SIGNAL, EVENT_ID_EVENT, EVENT_ID_INSTANCE };
+    long unit = g32(d, L_UNIT_ID);
+    int moved = 0, others = 0, all = 0, i;
+
+    for (i = 0; i < COUNT(own); i++)
+    {
+        int n = move_event_objects(d, own[i], unit, hash_unit(name), &others);
+
+        moved += n;
+        all = n + others;
+    }
+
+    p32(d, L_UNIT_ID, hash_unit(name));
+    name_objects(d, object, objects);
+
+    return (moved > 0) && (moved == all) && fit_place(d, disc, after) && renumber_intros(d, firstId);
+}
+
+/* --- light --- */
+
+#define TWIN_FAR        2       /* the later room's corners are up to this much away */
+
+/* a corner's light: 0 to 2 are the material realm's, of 255, 3 to 5 the spectral one's, of 31 */
+static void get_light(Drm *d, long v, int light[6])
+{
+    long at = ptr(d, T(d) + T_VERTICES) + v * VERTEX_SIZE + 8, morph = ptr(d, T(d) + T_MORPHCOLOR);
+    int spectral = g16(d, morph + v * 2), k;
+
+    for (k = 0; k < 6; k++)
+    {
+        light[k] = (k >= 3) ? (spectral >> ((k - 3) * 5)) & 31 : (at + k < d->size) ? d->body[at + k] : 0;
+    }
+}
+
+static void put_light(Drm *d, long v, const int light[6])
+{
+    long at = ptr(d, T(d) + T_VERTICES) + v * VERTEX_SIZE + 8, morph = ptr(d, T(d) + T_MORPHCOLOR);
+    int spectral = g16(d, morph + v * 2) & 0x8000, k;
+
+    for (k = 0; k < 6; k++)
+    {
+        int most = (k < 3) ? 255 : 31, value = (light[k] < 0) ? 0 : (light[k] > most) ? most : light[k];
+
+        if (k >= 3)
+        {
+            spectral |= value << ((k - 3) * 5);
+        }
+        else if (at + k < d->size)
+        {
+            d->body[at + k] = (unsigned char)value;
+        }
+    }
+
+    p16(d, morph + v * 2, spectral);
+}
+
+/* the corner that is nearest to `at`. Of those at one place, the one whose light
+ * is most like `light`. `far` gets the greatest distance along an axis. */
+static long twin_of(Drm *d, const int at[3], const int light[6], int *far)
+{
+    long corners = ptr(d, T(d) + T_VERTICES), count = g32(d, T(d) + T_NUMVERTICES), best = -1, v;
+    int least = 0, k;
+
+    for (v = 0; (v < count) && !d->bad; v++)
+    {
+        int away = 0, other[6], unlike = 0;
+
+        for (k = 0; k < 3; k++)
+        {
+            int by = abs(g16(d, corners + v * VERTEX_SIZE + k * 2) - at[k]);
+
+            away = (by > away) ? by : away;
+        }
+
+        if ((best >= 0) && (away > *far))
+        {
+            continue;
+        }
+
+        get_light(d, v, other);
+
+        for (k = 0; k < 6; k++)
+        {
+            unlike += abs(other[k] - light[k]);
+        }
+
+        if ((best < 0) || (away < *far) || (unlike < least))
+        {
+            best = v;
+            *far = away;
+            least = unlike;
+        }
+    }
+
+    return best;
+}
+
+typedef struct
+{
+    int at[3], own[6], change[6];
+    int twin;                   /* the later room has it too, so `change` is known */
+} Corner;
+
+/* the corners of `d`, and how the light of those that `like` has changes: how many it has */
+static long find_twins(Drm *d, Drm *like, const int shift[3], Corner *corner, long count)
+{
+    long twins = 0, v, other;
+    int k, far;
+
+    for (v = 0; (v < count) && !d->bad && !like->bad; v++)
+    {
+        Corner *c = &corner[v];
+        int there[3], light[6];
+
+        for (k = 0; k < 3; k++)
+        {
+            c->at[k] = g16(d, ptr(d, T(d) + T_VERTICES) + v * VERTEX_SIZE + k * 2);
+            there[k] = c->at[k] - shift[k];
+        }
+
+        get_light(d, v, c->own);
+        far = 0;
+        other = twin_of(like, there, c->own, &far);
+
+        if ((other >= 0) && (far <= TWIN_FAR))
+        {
+            get_light(like, other, light);
+            c->twin = 1;
+            twins++;
+
+            for (k = 0; k < 6; k++)
+            {
+                c->change[k] = light[k] - c->own[k];
+            }
+        }
+    }
+
+    return twins;
+}
+
+/* the corner itself if it has a twin, or the nearest one that has */
+static const Corner *nearest_twin(const Corner *corner, long count, const Corner *c)
+{
+    const Corner *near = c;
+    double least = 0;
+    long i;
+    int k;
+
+    for (i = 0; (i < count) && !c->twin; i++)
+    {
+        double away = 0;
+
+        for (k = 0; k < 3; k++)
+        {
+            away += (double)(corner[i].at[k] - c->at[k]) * (corner[i].at[k] - c->at[k]);
+        }
+
+        if (corner[i].twin && ((near == c) || (away < least)))
+        {
+            near = &corner[i];
+            least = away;
+        }
+    }
+
+    return near;
+}
+
+int take_light(Drm *d, Drm *like, const int shift[3])
+{
+    long count = g32(d, T(d) + T_NUMVERTICES), twins, v;
+    Corner *corner;
+    int k;
+
+    if ((ptr(d, T(d) + T_MORPHCOLOR) == 0) || (ptr(like, T(like) + T_MORPHCOLOR) == 0) || (count <= 0) || (count > 0xFFFF) ||
+        ((corner = (Corner *)calloc((size_t)count, sizeof(*corner))) == NULL))
+    {
+        return 0;
+    }
+
+    twins = find_twins(d, like, shift, corner, count);
+
+    for (v = 0; (v < count) && (twins * 2 > count); v++)
+    {
+        const int *change = nearest_twin(corner, count, &corner[v])->change;
+        int light[6];
+
+        for (k = 0; k < 6; k++)
+        {
+            light[k] = corner[v].own[k] + change[k];
+        }
+
+        put_light(d, v, light);
+    }
+
+    free(corner);
+
+    return (twins * 2 > count) && !d->bad && !like->bad;
+}
+
+int take_script(Drm *d, Drm *disc, int number)
+{
+    long from = find_event(disc, number), to = find_event(d, number);
+    int n = 0, ok = 0;
+    short *w = ((from != 0) && (to != 0)) ? script_words(disc, ptr(disc, ptr(disc, from + E_ACTIONS)), &n) : NULL;
+
+    if ((w != NULL) && objects_fit(w, n, 0))
+    {
+        set_script(d, to, E_ACTIONS, 0, w, n);
+        ok = !d->bad;
+    }
+
+    free(w);
+
+    return ok;
 }
 
 /* --- textures --- */

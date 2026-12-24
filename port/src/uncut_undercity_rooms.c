@@ -46,7 +46,8 @@
  * undrct1. That room has nothing like the iron plates (the first six), so they
  * become three of its stones. That look is this port's choice, not the
  * prototype's. The pipe starts with undrct1's block, so none of its images is
- * written. The stones' places are free in the cistern's block too.
+ * written. The stones' places are also free in the blocks of the cistern and of
+ * the cellar, which shows the pipe's elbow.
  *
  * undrct15's image at (128, 0) gets another colour table only. undrct1 and
  * undrct16 have the same image with the old table. Both are right, because the
@@ -70,13 +71,13 @@ static const ImageMove moves[] =
     { 128, 128, 64, 64, 0, 384, 178, 64, 64, 160, 255, CITADEL, U_CITY9 },
     { 128, 192, 64, 64, 0, 384, 169, 64, 128, 448, 254, CITADEL, U_CITY9 },
     { 176, 0, 64, 64, 0, 384, 133, 64, 192, 432, 254, CITADEL, U_CITY9 },
-    { 176, 64, 64, 64, 0, 384, 236, 112, 63, 368, 254, CITADEL, U_CITY9 },
-    { 208, 192, 64, 64, 0, 384, 170, 112, 127, 320, 254, CITADEL, U_CITY9 },
+    { 176, 64, 64, 64, 0, 384, 236, 160, 64, 368, 254, CITADEL, U_CITY9 },
+    { 208, 192, 64, 64, 0, 384, 170, 160, 128, 320, 254, CITADEL, U_CITY9 },
     { 224, 0, 64, 64, 0, 384, 139, 112, 191, 304, 254, CITADEL, U_CITY9 },
     { 224, 64, 64, 64, 0, 384, 145, 128, 0, 288, 254, CITADEL, U_CITY9 },
     { 256, 0, 64, 64, 0, 384, 165, 128, 64, 272, 254, CITADEL, U_CITY9 },
     { 384, 0, 64, 64, 0, 384, 174, 128, 128, 256, 254, CITADEL, U_CITY9 },
-    { 384, 64, 64, 64, 0, 384, 173, 128, 192, 240, 254, CITADEL, U_CITY9 },
+    { 384, 64, 64, 64, 0, 384, 173, 256, 128, 160, 253, CITADEL, U_CITY9 },
     { 416, 224, 32, 32, 0, 384, 150, 160, 0, 448, 253, CITADEL, U_CITY9 },
     { 432, 0, 64, 64, 0, 384, 136, 144, 0, 224, 254, CITADEL, U_CITY9 },
     { 432, 64, 64, 64, 0, 384, 143, 144, 64, 208, 254, CITADEL, U_CITY9 },
@@ -241,10 +242,11 @@ int undercity_textures(Drm *level, LinkRoom *room)
     share_images(room, copies, COUNT(copies));
 
     /* April's city9 gets the images of the rooms beside it. The cistern and the
-     * pipe get each other's. The warp gate's room keeps its files, so its
-     * places are free in the room beside it. */
+     * pipe get each other's. The cellar shows the cistern with the pipe's elbow. The
+     * warp gate's room keeps its files, so its places are free in the room beside it. */
     return copy_images(&level[CITY11], room[CITY11].image, room[CITY12].image) &&
         copy_images(&level[CITY12], room[CITY12].image, room[CITY11].image) &&
+        copy_images(&level[CITY12], room[CITY12].image, room[CITY10].image) &&
         copy_images(&level[CITY8], room[CITY8].image, room[CITY9].image) &&
         copy_images(&level[CITY10], room[CITY10].image, room[CITY9].image) &&
         copy_images(&level[UNDRCT25], room[UNDRCT25].image, room[CITY9].image) &&

@@ -1,5 +1,5 @@
 /*
- * -uncut: ways between rooms as in the prototypes, in two groups:
+ * -uncut: ways between rooms as in the prototypes, in three groups:
  *
  *  - The snow canyon leads to the Smokestack (uncut_smokestack.c), with two
  *    caves beside it (uncut_morlock_caves.c). The Oracle's Cave opens from
@@ -9,9 +9,10 @@
  *    together or not at all.
  *  - The Human Citadel leads to the Undercity (uncut_undercity.c). In the
  *    retail game nothing does.
+ *  - The Spirit Forge is in the Human Citadel (uncut_spirit_forge.c).
  *
  * This file reads the rooms of a group and lets its ways change them in memory.
- * It serves them when nothing is wrong. A fault in one group leaves the other.
+ * It serves them when nothing is wrong. A fault in one group leaves the others.
  *
  * Called from mod_files.c at start-up.
  */
@@ -93,14 +94,15 @@ static int load_file(const RouteFile *file, RouteRead read, void *ctx, Drm *leve
 {
     File drm = { NULL, 0 };
     char path[64];
-    int ok = 1;
+    /* a prototype's room. The game loads April's objects as they are. */
+    int old = (file->build != NULL) && (strcmp(file->build, LOST) != 0) && (file->newName == NULL), ok = 1;
 
-    if ((file->parts & (READ_BLOCK | NEW_BLOCK)) || (file->build != NULL))
+    if ((file->parts & (READ_BLOCK | NEW_BLOCK)) || old)
     {
         file_path(file, "crm", 0, path, sizeof(path));
         block->data = read(ctx, file->build, path, &block->size);
-        ok = (block->data != NULL) && ((file->build == NULL) ? (block->size == CRM_SIZE) : widen_block(block));
-        room->image = block->data;
+        ok = (block->data != NULL) && (old ? widen_block(block) : (file->newName != NULL) || (block->size == CRM_SIZE));
+        room->image = (file->newName == NULL) ? block->data : NULL;     /* an object's is no block of a room */
     }
 
     if (ok && (file->parts & (READ_LEVEL | NEW_LEVEL)))
@@ -108,12 +110,12 @@ static int load_file(const RouteFile *file, RouteRead read, void *ctx, Drm *leve
         file_path(file, "drm", 0, path, sizeof(path));
         drm.data = read(ctx, file->build, path, &drm.size);
 
-        if ((drm.data != NULL) && (file->build != NULL))
+        if ((drm.data != NULL) && old)
         {
-            unsigned char *old = drm.data;
+            unsigned char *before = drm.data;
 
-            drm.data = proto_convert_level(file->build, old, drm.size, block->data, block->size, NULL, NULL, &drm.size);
-            free(old);
+            drm.data = proto_convert_level(file->build, before, drm.size, block->data, block->size, NULL, NULL, &drm.size);
+            free(before);
         }
 
         ok = (drm.data != NULL) && ((file->newName != NULL) ? drm_load : level_load)(level, drm.data, drm.size);
@@ -193,7 +195,7 @@ static int serve_routes(const Route *const *route, int routes, const char *made,
             if ((why == NULL) && (route[r]->file[i].parts & NEW_BLOCK))
             {
                 file_path(&route[r]->file[i], "crm", 1, path, sizeof(path));
-                add(ctx, path, load[r].block[i].data, CRM_SIZE);
+                add(ctx, path, load[r].block[i].data, load[r].block[i].size);
             }
 
             if ((why == NULL) && (route[r]->file[i].parts & NEW_SOUNDS))
@@ -232,4 +234,11 @@ int uncut_undercity(RouteRead read, UncutAddFile add, void *ctx, char *report, s
     static const Route *const route[] = { &undercity_route };
 
     return serve_routes(route, 1, "through the cistern and the pipe, and out by April's city9", read, add, ctx, report, reportSize);
+}
+
+int uncut_spirit_forge(RouteRead read, UncutAddFile add, void *ctx, char *report, size_t reportSize)
+{
+    static const Route *const route[] = { &spirit_forge_route };
+
+    return serve_routes(route, 1, "city4 is the Spirit Forge", read, add, ctx, report, reportSize);
 }

@@ -343,10 +343,8 @@ int main(int argc, char **argv)
     }
 #endif
 
-    /* -uncut requires the prototypes' discs in the proto folder. February's has
-     * the snow canyon and its caves. April's has the Spirit Glyph's cast and
-     * icon, and the way to the Oracle's Cave. It also requires the Lost Levels,
-     * which have the Smokestack. */
+    /* -uncut requires the prototypes' discs in the proto folder (proto_disc.h).
+     * It also requires the Lost Levels, which have the Smokestack. */
     if (port_has_flag("-uncut"))
     {
         int disc;

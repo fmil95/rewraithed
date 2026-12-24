@@ -47,12 +47,12 @@ static const char *const unit[UNDERCITY_FILES] =
 {
     "city8", "city9", "city10", "city11", "city12", "city16", "undrct1", "undrct2", "undrct3", "undrct4", "undrct5", "undrct8",
     "undrct9", "undrct10", "undrct11", "undrct12", "undrct15", "undrct16", "undrct17", "undrct20", "undrct21", "undrct22", "undrct23", "undrct24",
-    "undrct25", "undrct26"
+    "undrct25", "undrct26", "city9"
 };
 
 /* A doorway: its trigger's number (0: no signal), where it leads, and two
- * corners. The rectangle is flat in x or y, and its trigger faces the higher
- * side, or the lower one (`back`). */
+ * corners. The rectangle is flat in x or y, or nearly so. Its trigger faces the
+ * higher side, or the lower one (`back`). */
 typedef struct
 {
     int num;
@@ -90,8 +90,11 @@ static const Room shape[UNDERCITY_FILES] =
     [UNDRCT23] = { AS_JULY, { { 0 } }, { { 0, 128, 64, 63, 0, 416, 255, 1 << UNDRCT23 | 1 << UNDRCT26 }, { 496, 129, 64, 63, 0, 80, 254, 1 << UNDRCT23 | 1 << UNDRCT26 } } }
 };
 
-/* the pipe's mouth in undrct1, which the later builds closed */
-static const Door mouth = { 90, "city16,2", { 10240, 5750, -12447 }, { 10240, 8310, -11167 } };
+/* the doorway in the pipe, in undrct1 and in city16 */
+static const Door ring[2] =
+{
+    { 90, "city16,2", { 7190, 6434, -12447 }, { 7320, 7708, -11167 } }, { 2, "undrct1,90", { 7830, -712, -14072 }, { 7960, 562, -12792 }, 1 }
+};
 
 /* the pictures of a room: those that stay, then those of the builder's tables. Returns their count. */
 static int pictures_of(int room, Picture *list)
@@ -172,7 +175,7 @@ static void put_face(Drm *d, long face, int a, int b, int c, int normal, int sig
     p16(d, face + 10, signal);
 }
 
-static int flat_axis(const Door *door) { return (door->low[0] == door->high[0]) ? 0 : 1; }
+static int flat_axis(const Door *door) { return (door->high[0] - door->low[0] < door->high[1] - door->low[1]) ? 0 : 1; }
 
 /* two faces with four vertices, from the number `v` on */
 static void put_door(Drm *d, long face, long vertices, int v, const Door *door, int signal)
@@ -276,6 +279,9 @@ static void put_leaf(Drm *d, long leaf, long face, int n, long vertices)
 /* the triangle of the pipe's roof in city16 that faces out of the pipe */
 static const short roof[3][3] = { { 7943, 374, -12979 }, { 7895, -75, -12792 }, { 8432, -116, -12792 } };
 
+/* a triangle of the pipe's elbow, in front of city12's doorway to the cistern */
+static const short elbow[3][3] = { { -1000, 2500, -7000 }, { -1000, 3500, -7000 }, { -2000, 3000, -6000 } };
+
 /* the pipe's pictures have a line that undrct1's lack */
 static int lines_of(int room, const Picture *p) { return p->h + (shape[room].layout == AS_FEBRUARY); }
 
@@ -311,9 +317,11 @@ static void make_room(int room)
         put_face(d, list, DOORS * 4 + FLOOR, DOORS * 4 + FLOOR + 1, DOORS * 4 + FLOOR + 2, 1, ((room == CITY16) ? 3 : 1) * size);
     }
 
-    for (i = 0; (room == CITY16) && (i < 3); i++)
+    for (i = 0; ((room == CITY12) || (room == CITY16)) && (i < 3); i++)
     {
-        put_vertex(d, vertices, DOORS * 4 + FLOOR + i, roof[i][0], roof[i][1], roof[i][2]);
+        const short *at = (room == CITY16) ? roof[i] : elbow[i];
+
+        put_vertex(d, vertices, DOORS * 4 + FLOOR + i, at[0], at[1], at[2]);
     }
 
     for (i = 0; (i < DOORS) && (s->door[i].high[2] != s->door[i].low[2]); i++, faces += 2)
@@ -569,6 +577,54 @@ static void make_scenes(void)
     scene_code[1] = make_event(d, list, 1, -2, speech, COUNT(speech));
 }
 
+/* The disc's objects that April's room gets: each is 100 from the last, in the disc's order. */
+static const struct { const char *name; int num; long id; } citizen[] =
+{
+    { "vlgrc", 1, 4596 }, { "vlgra", 2, 4598 }, { "vlgra", 1, 4599 }, { "soul", 0, 4603 }, { "sluagh", 4, 4604 }, { "sluagh", 3, 4605 },
+    { "sluagh", 2, 4606 }, { "sluagh", 1, 4607 }, { "flagcty", 5, 4581 }, { "flagcty", 4, 4580 }, { "flagcty", 3, 4579 }, { "flagcty", 2, 4578 },
+    { "flagcty", 1, 4577 }, { "EAGGOTS", 1, 4625 }, { "EAGGOT", 1, 4626 }, { "banrcty", 2, 4576 }, { "banrcty", 1, 4575 }
+};
+
+/* the disc's city9: its objects, and event 2, which moves the seven flags */
+static void make_citizens(void)
+{
+    static const short loaded[] = { IF, OBJ(0), ATTR(ATTR_CROSSED), NUM(1), AND, ENDIF };
+    Drm *d = &rooms[DISC_CITY9];
+    long intros = append(d, COUNT(citizen) * INTRO_SIZE), t = g32(d, 0), ev;
+    short flags[7 * 7 + 3] = { DO };
+    int i, n = 2;
+
+    p32(d, offsetof(Level, numIntros), COUNT(citizen));
+    point_at(d, offsetof(Level, introList), intros);
+    p32(d, t + offsetof(Terrain, numIntros), COUNT(citizen));
+    point_at(d, t + offsetof(Terrain, introList), intros);
+    point_at(d, offsetof(Level, PuzzleInstances), append(d, 4));
+
+    for (i = 0; i < COUNT(citizen); i++)
+    {
+        const short at[3] = { 100 * i, -100 * i, 7 };
+
+        put_intro(d, intros + i * INTRO_SIZE, citizen[i].name, citizen[i].num, citizen[i].id, at);
+    }
+
+    ev = add_event(d, 2);
+    event_object(d, ev, EVENT_ID_SIGNAL, -4, hash_unit("city9"), 0);
+
+    for (i = 0; i < COUNT(citizen); i++)
+    {
+        if (strstr(citizen[i].name, "cty") != NULL)
+        {
+            const short move[] = { OBJ(event_object(d, ev, EVENT_ID_INSTANCE, 0, hash_unit("city9"), citizen[i].id)), ATTR(ATTR_ANIMATE), ATTR(ATTR_PLAYLOOP), 0 };
+
+            memcpy(&flags[n], move, 6 * sizeof(short));
+            n += 6;
+        }
+    }
+
+    flags[n++] = DONE;
+    add_action(d, ev, loaded, COUNT(loaded), flags, n, NULL);
+}
+
 /* The blocks: noise that differs in each room. Rooms of the disc that have a
  * picture at one place have the same one. */
 static void make_rooms(void)
@@ -641,6 +697,7 @@ static void make_rooms(void)
     }
 
     make_scenes();
+    make_citizens();
     make_gates();
     make_camera(UNDRCT24);
     make_camera(UNDRCT25);
@@ -836,11 +893,11 @@ static void check_doorways(void)
     check_linked(level, 1, &shape[CITY12].door[1], &shape[CITY12].door[1], 1);
     level = load_built(CITY16);
     check_linked(level, 0, &shape[CITY16].door[0], &shape[CITY16].door[0], 1);
-    check_linked(level, 1, &shape[CITY16].door[1], &shape[CITY16].door[1], 0);
+    check_linked(level, 1, &ring[1], &ring[1], 0);
     level = load_built(UNDRCT1);
     CHECK(*(long *)level->terrain->StreamUnits == 2);
     check_doorway(level, 0, &shape[UNDRCT1].door[0], &shape[UNDRCT1].door[0], 0);
-    check_linked(level, 1, &mouth, &mouth, 0);
+    check_linked(level, 1, &ring[0], &ring[0], 0);
 }
 
 /* what February's rooms need on the disc */
@@ -878,6 +935,58 @@ static void check_roof(void)
 
     CHECK(((short)face->normal == -1) && (terrain->morphNormalIdx[0] == -1001));
     CHECK((entry[4] == entry[0] + 63) && (entry[5] == entry[1] + 62) && (entry[8] == entry[0] + 63) && (entry[9] == entry[1]));
+}
+
+/* The game's collision code finds a face of the pipe also in the room beside it,
+ * `shift` away, and with the same light. A line along `axis` meets it. */
+static void check_end(const char *name, int room, int pipe, const short corner[3][3], int axis, const int shift[3])
+{
+    Terrain *terrain = load_built(room)->terrain, *other = load_built(pipe)->terrain;
+    TFace *face = &terrain->faceList[terrain->numFaces - 1], *old = other->faceList;
+    int at[3][3], i, k;
+    SVECTOR from, to;
+    PCollideInfo there = { .newPoint = &to, .oldPoint = &from }, back = { .newPoint = &from, .oldPoint = &to };
+    LCollideInfo hit;
+    TFace *found;
+
+    scenario = name;
+
+    for (i = 0; i < 3; i++)
+    {
+        TVertex *v = &terrain->vertexList[(&face->face.v0)[i]], *w = &other->vertexList[(&old->face.v0)[i]];
+
+        CHECK((v->vertex.x == w->vertex.x + shift[0]) && (v->vertex.y == w->vertex.y + shift[1]) && (v->vertex.z == w->vertex.z + shift[2]));
+        CHECK(*(int *)&v->r0 == *(int *)&w->r0);
+
+        for (k = 0; k < 3; k++)
+        {
+            at[i][k] = corner[i][k] + shift[k];
+        }
+    }
+
+    for (i = 0; i < 3; i++)
+    {
+        int middle = (at[0][i] + at[1][i] + at[2][i]) / 3;
+
+        (&from.vx)[i] = (short)(middle + ((i == axis) ? 60 : 0));
+        (&to.vx)[i] = (short)(middle - ((i == axis) ? 60 : 0));
+    }
+
+    /* from the front or from the back */
+    if ((found = COLLIDE_PointAndTerrainFunc(terrain, &there, 0, NULL, 0, 0, &hit)) == NULL)
+    {
+        found = COLLIDE_PointAndTerrainFunc(terrain, &back, 0, NULL, 0, 0, &hit);
+    }
+
+    CHECK(found == face);
+}
+
+static void check_ends(void)
+{
+    static const int same[3] = { 0, 0, 0 }, undercity[3] = { -640, 7146, 1625 };
+
+    check_end("the pipe's elbow in the cistern", CITY11, CITY12, elbow, 0, same);
+    check_end("the stretch of the pipe in undrct1", UNDRCT1, CITY16, roof, 2, undercity);
 }
 
 /* The light of vertex `v` of a room of the pipe, in the material realm and in
@@ -959,7 +1068,7 @@ static void check_wall(void)
 
     scenario = "the wall's faces";
 
-    for (; leaf < terrain->BSPTreeArray[0].endLeaves; leaf++)
+    for (; leaf < terrain->BSPTreeArray[0].startLeaves + 2; leaf++)
     {
         CHECK(leaf->numFaces == 9);
 
@@ -978,10 +1087,10 @@ static void check_wall(void)
         }
     }
 
-    /* the new trigger's two faces, the last of the list */
-    for (i = terrain->numFaces - 2; i < terrain->numFaces; i++)
+    /* the new trigger's two faces, before the pipe's */
+    for (i = terrain->numFaces - 3; i < terrain->numFaces - 1; i++)
     {
-        CHECK((terrain->faceList[i].normal == 2) && (terrain->morphNormalIdx[i] == 2));
+        CHECK((terrain->faceList[i].attr == 0x44) && (terrain->faceList[i].normal == terrain->morphNormalIdx[i]));
     }
 
     scenario = "the wall's light";
@@ -1028,8 +1137,8 @@ static const char *saved_object(StreamUnit *unit, int place, int id)
     return tracked;
 }
 
-/* A save has an object by its place in the room's list. April's list has
- * others than the disc's, and fewer. */
+/* A save has an object by its place in the room's list and by its UniqueID. April's
+ * list has others than the disc's. The disc's sluagh (4607) is at another place. */
 static void check_saved_objects(void)
 {
     StreamUnit *city9;
@@ -1040,14 +1149,73 @@ static void check_saved_objects(void)
     gameTrackerX.instanceList = &instance_list;
     city9 = load(CITY9);
 
-    for (i = -1; i < 60; i++)       /* also places that the list does not have */
+    for (i = -1; i < 60; i++)       /* an ID that the room does not have, also at places that the list does not have */
     {
-        CHECK(*saved_object(city9, i, 4594 + i) == '\0');
+        CHECK(*saved_object(city9, i, 4400 + i) == '\0');
     }
 
-    CHECK((strcmp(saved_object(city9, 1, 6541), "wrshp") == 0) && (*saved_object(city9, 0, 6541) == '\0'));
-    city9->level->numIntros = 1;    /* the place is after the list */
+    CHECK((strcmp(saved_object(city9, 1, 6541), "wrshp") == 0) && (strcmp(saved_object(city9, 0, 6541), "wrshp") == 0));
+    CHECK(strcmp(saved_object(city9, 12, 4607), "sluagh") == 0);
+    city9->level->numIntros = 1;
     CHECK(*saved_object(city9, 1, 6541) == '\0');
+}
+
+/* The disc's enemies, villagers and flags are in April's room, each once and with the ID that a save knows. */
+static void check_citizens(void)
+{
+    Level *level = load_built(CITY9);
+    Event *flags = NULL;
+    int i, k, found = 0;
+
+    scenario = "the disc's objects in April's city9";
+
+    for (i = 0; i < COUNT(citizen); i++)
+    {
+        int here = (citizen[i].id != 4599) && (strncmp(citizen[i].name, "EAGG", 4) != 0), seen = 0;      /* April has vlgra 1 */
+
+        for (k = 0; k < level->numIntros; k++)
+        {
+            const Intro *it = &level->introList[k];
+
+            if (it->UniqueID == citizen[i].id)
+            {
+                CHECK((strncmp(it->name, citizen[i].name, 16) == 0) && (it->intronum == ((citizen[i].id == 4598) ? 3 : citizen[i].num)));
+                CHECK((it->position.x == 100 * i) || (strcmp(citizen[i].name, "soul") == 0));
+                seen++;
+            }
+        }
+
+        CHECK(seen == here);
+    }
+
+    for (i = 0; i < level->PuzzleInstances->numPuzzles; i++)
+    {
+        flags = (level->PuzzleInstances->eventInstances[i]->eventNumber == 3) ? level->PuzzleInstances->eventInstances[i] : flags;
+    }
+
+    CHECK((flags != NULL) && (flags->numActions == 1) && (flags->numInstances == 8));
+
+    for (i = 0; i < flags->numInstances; i++)
+    {
+        const EventInstanceObject *it = (const EventInstanceObject *)flags->instanceList[i];
+
+        found += (it->id == EVENT_ID_INSTANCE) && (it->introUniqueID >= 4575) && (it->introUniqueID <= 4581);
+    }
+
+    CHECK(found == 7);
+
+    for (i = 0; i < 4; i++)         /* the game loads these with the room */
+    {
+        static const char *const name[] = { "sluagh", "vlgrc", "flagcty", "banrcty" };
+        const char *list = (const char *)level->objectNameList;
+
+        while ((*(const unsigned char *)list != 255) && (strcmp(list, name[i]) != 0))
+        {
+            list += 16;
+        }
+
+        CHECK(*(const unsigned char *)list != 255);
+    }
 }
 
 /* The disc's city9 has two groups of terrain (the trench's water and another)
@@ -1331,7 +1499,7 @@ static void check_scenes(Level *level)
 static void check_picture(int room, int i, const Picture *p)
 {
     int pipe = (shape[room].layout == AS_FEBRUARY), moved = (built[room][0].data != NULL), there, k;
-    int from = pipe ? 1 << room | 1 << UNDRCT1 | ((room == CITY12) ? 1 << CITY11 : 0) : p->from;
+    int from = pipe ? 1 << room | 1 << UNDRCT1 | ((room == CITY12) ? 1 << CITY11 | 1 << CITY10 : 0) : p->from;
     Drm *before = &rooms[room], after = { 0 };
     const unsigned char *old = before->body + g32(before, g32(before, 0) + terrain_at(shape[room].layout, T_TEXSTART)) + i * entry_size(shape[room].layout), *new = old;
     unsigned char stone[ENTRY_SIZE];
@@ -1560,13 +1728,17 @@ int main(void)
         { "another portal 1 in city12", other_portal, CITY12, 0, "the pipe's portals are not as expected" },
         { "another portal 98 in city12", other_portal, CITY12, 1, "the pipe's portals are not as expected" },
         { "another portal 97 in city16", other_portal, CITY16, 0, "the pipe's portals are not as expected" },
+        { "another place of the elbow", other_vertex, CITY12, DOORS * 4 + FLOOR + 1, "the pipe's ends are not as expected" },
         { "another trigger 1 in city12", other_signal, CITY12, 0, "the pipe's doorways are not as expected" },
         { "another trigger 98 in city12", other_signal, CITY12, 1, "the pipe's doorways are not as expected" },
         { "another trigger 97 in city16", other_signal, CITY16, 0, "the pipe's doorways are not as expected" },
-        { "another trigger 2 in city16", other_signal, CITY16, 1, "the pipe's doorways are not as expected" },
+        { "another trigger 2 in city16", other_signal, CITY16, 1, "the pipe's mouths are not as expected" },
+        { "another portal 2 in city16", other_portal, CITY16, 1, "the pipe's mouths are not as expected" },
         { "another voice", other_voice, CITY9, 299, "the scenes of April's city9 are not as expected" },
         { "another pose", other_pose, CITY9, 7, "the scenes of April's city9 are not as expected" },
         { "no event -2", other_event, CITY9, 1, "the scenes of April's city9 are not as expected" },
+        { "the disc's city9 without a flag", other_intro, DISC_CITY9, 12, "the disc's city9 is not as expected" },
+        { "the disc's city9 without its event", other_event, DISC_CITY9, 0, "the disc's city9 is not as expected" },
         { "no intros in city9", no_intros, CITY9, 0xC, "a prototype's room has no objects" },
         { "no intros in city12", no_intros, CITY12, 0xC, "a prototype's room has no objects" },
         { "no intros in city16", no_intros, CITY16, 0xC, "a prototype's room has no objects" }
@@ -1581,6 +1753,7 @@ int main(void)
     check_doorways();
     check_pipe_rooms();
     check_roof();
+    check_ends();
     check_light(CITY12, 0, 109, 125, 129, 22510);       /* at the cistern's rim */
     check_light(CITY16, 4, 56, 55, 53, 12274);              /* at undrct1's */
     check_light(CITY16, 0, 93, 105, 107, 19438);            /* a third of the way */
@@ -1595,6 +1768,7 @@ int main(void)
     check_lower_water();
     check_moving_water();
     check_save();
+    check_citizens();
     check_saved_objects();
     check_missing();
 

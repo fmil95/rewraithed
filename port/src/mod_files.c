@@ -1320,18 +1320,18 @@ static int load_mod_file(ModFile *m)
 
 /* -uncut: the snow canyon leads to the Smokestack, Dumah's area to the Oracle's
  * Cave, and the Citadel to the Undercity (uncut_routes.c). The files are those of
- * the disc, the Lost Levels and the two prototypes. */
+ * the disc, the Lost Levels and the three prototypes. */
 static unsigned char *routes_read(void *ctx, const char *build, const char *path, long *size)
 {
     char (*image)[600] = ctx;
     unsigned char *data;
 
-    if (build != NULL)
+    if ((build != NULL) && (strcmp(build, LOST) != 0))
     {
-        return proto_disc_read(image[(strcmp(build, APRIL) == 0) ? PROTO_DISC_APRIL : PROTO_DISC_FEBRUARY], path, size);
+        return proto_disc_read(image[proto_disc_by_date(build)], path, size);
     }
 
-    data = read_disc_file(LOAD_HashName((char *)path), size);
+    data = (build != NULL) ? NULL : read_disc_file(LOAD_HashName((char *)path), size);
 
     return (data != NULL) ? data : lost_music_read(NULL, path, size);
 }
@@ -1343,7 +1343,7 @@ static void routes_add(void *ctx, const char *path, const unsigned char *data, l
 }
 
 /* The builder's rooms, from the player's discs. `unit` are the two rooms that
- * the disc does not have: they borrow the directory of `source`. */
+ * the disc does not have: they borrow the directory of `source`. NULL: none. */
 static void add_uncut_way(int (*build)(RouteRead read, UncutAddFile add, void *ctx, char *report, size_t reportSize),
                           const char *made, const char *off, const char *const unit[2], const char *source)
 {
@@ -1362,7 +1362,7 @@ static void add_uncut_way(int (*build)(RouteRead read, UncutAddFile add, void *c
         return;
     }
 
-    for (i = 0; (i < 2) && (new_unit_count < MAX_NEW_UNITS); i++, new_unit_count++)
+    for (i = 0; (source != NULL) && (i < 2) && (new_unit_count < MAX_NEW_UNITS); i++, new_unit_count++)
     {
         snprintf(new_unit_name[new_unit_count], 16, "%s", unit[i]);
         snprintf(new_unit_source[new_unit_count], 16, "%s", source);
@@ -1382,8 +1382,8 @@ static void add_uncut_routes(void)
     }
 }
 
-/* also with the Lost Levels chosen, whose Undercity it changes. A prototype's
- * areas have rooms of their own. */
+/* also with the Lost Levels chosen, whose Undercity and Spirit Forge it changes. A
+ * prototype's areas have rooms of their own. */
 static void add_uncut_undercity(void)
 {
     static const char *const unit[] = { "city12", "city16" };
@@ -1391,6 +1391,7 @@ static void add_uncut_undercity(void)
     if (port_has_flag("-uncut") && !port_earlier_areas_on())
     {
         add_uncut_way(uncut_undercity, "the Undercity in the Human Citadel: ", "no way to the Undercity", unit, "city11");
+        add_uncut_way(uncut_spirit_forge, "", "no Spirit Forge", NULL, NULL);
     }
 }
 

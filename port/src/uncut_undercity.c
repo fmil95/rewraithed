@@ -1,7 +1,7 @@
 /*
  * -uncut: the Undercity in the Human Citadel again. The retail disc has a
  * later city9, whose trench leads to other rooms. This file puts the April
- * prototype's city9 in its place, in copies of the rooms:
+ * prototype's city9 in its place. It writes into copies of the rooms:
  *
  *  - Its cellar (city10) and cistern (city11) are on the disc, but no room
  *    leads there. The cellar's doorways are not in their places. They go back
@@ -11,11 +11,16 @@
  *    back at the doorways where nothing else does.
  *  - Its two scenes have the numbers that the disc gives their voices and
  *    animations.
+ *  - It also has the disc's enemies, villagers, soul and flags.
  *  - The rooms next to it get its textures, and it gets theirs (uncut_link.c).
  *  - The February prototype's pipe (city12 and city16) leads from the cistern
  *    to the Undercity's first room (undrct1). The later builds walled up its
  *    mouth there, so the wall is opened. The pipe has undrct1's stones, and
  *    its light goes from the cistern's to undrct1's. February's was dark iron.
+ *  - The game draws only the rooms next to Raziel's, and a room only inside its
+ *    doorway. So the pipe's two ends are also in the rooms that show them: the
+ *    elbow in the cistern, and the stretch behind the mouth in undrct1. The
+ *    doorway between the pipe and undrct1 is behind that mouth.
  *  - The Undercity's own rooms get their repairs in uncut_undercity_rooms.c.
  *
  * Called from uncut_routes.c.
@@ -24,10 +29,11 @@
 #include <string.h>
 
 #include "uncut_routes.h"
+#include "uncut_script.h"
 
 #define FIRST_ID        6540    /* UniqueIDs (lost_levels.c, NEW_UNIQUE_ID): 6540 to 6588 */
 #define ARCH            23      /* undrct25's doorway 22 leads to it */
-#define MOUTH           90      /* city16's doorway 2 leads to it */
+#define PIPE_DOORWAY    90      /* undrct1's, in the pipe. city16's doorway 2 leads to it */
 #define L_OBJECTS       0x8C    /* Level.objectNameList */
 
 /* --- the scenes --- */
@@ -131,6 +137,61 @@ static int fit_scenes(Drm *d)
     }
 
     return 1;
+}
+
+/* --- the disc's objects --- */
+
+/* An object of the disc's city9 that April's lacks. It keeps its UniqueID, so
+ * nothing is there twice for a save. The two rooms are one building, so most of
+ * them keep their places. `at` is a new place, or 0. The disc's EAGGOT and EAGGOTS
+ * are left out: they are not in its object list, so the game never loads them. */
+static const struct
+{
+    const char *name;
+    short num, newNum;          /* April's room has a vlgra 2 */
+    short at[3];
+} citizens[] =
+{
+    { "sluagh", 1, 1 }, { "sluagh", 2, 2 }, { "sluagh", 3, 3 }, { "sluagh", 4, 4 }, { "vlgrc", 1, 1 }, { "vlgra", 2, 3 },
+    { "soul", 0, 0, { -3339, -7910, -187 } },                               /* it was in the trench */
+    { "flagcty", 1, 1 }, { "flagcty", 2, 2 }, { "flagcty", 3, 3 }, { "flagcty", 4, 4 }, { "flagcty", 5, 5 },
+    { "banrcty", 1, 1 }, { "banrcty", 2, 2 }
+};
+
+#define FLAGS           3       /* the event that moves the flags, which is the disc's 2 */
+
+static int add_citizens(Drm *d, Drm *disc)
+{
+    static const char *const names[] = { "banrcty", "flagcty", "sluagh", "vlgrc" };     /* the others are always loaded, or April's too */
+    static const Part part[] =
+    {
+        { EVENT_ID_SIGNAL, NULL, -4, 0 }, { EVENT_ID_INSTANCE, "banrcty", 1, 1 }, { EVENT_ID_INSTANCE, "banrcty", 2, 2 },
+        { EVENT_ID_INSTANCE, "flagcty", 1, 3 }, { EVENT_ID_INSTANCE, "flagcty", 2, 4 }, { EVENT_ID_INSTANCE, "flagcty", 3, 5 },
+        { EVENT_ID_INSTANCE, "flagcty", 4, 6 }, { EVENT_ID_INSTANCE, "flagcty", 5, 7 }
+    };
+    long it = g32(d, T(d) + 0x08) * INTRO_SIZE, ev;
+    int index[COUNT(part)], i;
+
+    it += grow_intros(d, COUNT(citizens));
+
+    for (i = 0; i < COUNT(citizens); i++, it += INTRO_SIZE)
+    {
+        if (!copy_object(d, it, disc, citizens[i].name, citizens[i].num, citizens[i].at))
+        {
+            return 0;
+        }
+
+        p32(d, it + 0x10, citizens[i].newNum);
+    }
+
+    for (i = 0; i < COUNT(names); i++)
+    {
+        add_object_name(d, names[i]);
+    }
+
+    ev = add_part_event(d, FLAGS, part, COUNT(part), index);
+
+    return (ev != 0) && add_disc_scene(d, ev, disc, 2, 0, part, COUNT(part), index, NULL, 0) && !d->bad;
 }
 
 /* --- the camera --- */
@@ -435,10 +496,16 @@ static void light_pipe(Drm *d)
 static const char *change_rooms(Drm *level, LinkRoom *room, Bank *sounds)
 {
     static const short arch_corner[3] = { 7694, -2561, 629 }, pipe_corner[3] = { -660, 2342, -5786 }, here[3] = { 0, 0, 0 };
-    static const short mouth[4][3] =
-    {
-        { WALL_X, 5750, -11167 }, { WALL_X, 5750, -12447 }, { WALL_X, 8310, -12447 }, { WALL_X, 8310, -11167 }
-    };
+    /* The doorway between the pipe and undrct1, in undrct1. It is a ring of the pipe
+     * behind the mouth. At the mouth, the game would still count Raziel in the pipe
+     * when he sees undrct2, and not draw that room. This is the last ring that is
+     * wholly under undrct1's low water. */
+    static const short ring[4][3] = { { 7190, 6434, -11167 }, { 7190, 6434, -12447 }, { 7320, 7708, -12447 }, { 7320, 7708, -11167 } };
+    static const short to_pipe[3] = { 640, -7146, -1625 };
+    /* The pipe's elbow stands in the cistern, in front of city12's doorway. The
+     * stretch is as much of the pipe as undrct2 sees through undrct1. */
+    static const short to_cistern[3] = { -1, 0, 0 };
+    static const short stretch[3] = { 5485, 1284, -12407 }, to_undercity[3] = { 850, -526, 0 };
     long names;
     int i;
 
@@ -466,7 +533,8 @@ static const char *change_rooms(Drm *level, LinkRoom *room, Bank *sounds)
         return "the doorways are not as expected";
     }
 
-    if (!open_wall(&level[UNDRCT1]) || !add_trigger(&level[UNDRCT1], mouth, MOUTH) || !number_trigger(&level[CITY11], pipe_corner, 2))
+    if (!open_wall(&level[UNDRCT1]) || !add_trigger(&level[UNDRCT1], ring, PIPE_DOORWAY) || !number_trigger(&level[CITY11], pipe_corner, 2) ||
+        !fit_doorway(&level[CITY16], 2, 2, &level[UNDRCT1], PIPE_DOORWAY, to_pipe))
     {
         return "the pipe's mouths are not as expected";
     }
@@ -485,7 +553,7 @@ static const char *change_rooms(Drm *level, LinkRoom *room, Bank *sounds)
     /* February's rooms have other unit IDs */
     if (!link_doorway(&level[CITY11], 2, "city12", 1) || !link_doorway(&level[CITY12], 1, "city11", 2) ||
         !link_doorway(&level[CITY12], 98, "city16", 97) || !link_doorway(&level[CITY16], 97, "city12", 98) ||
-        !link_doorway(&level[CITY16], 2, "undrct1", MOUTH) || !link_doorway(&level[UNDRCT1], MOUTH, "city16", 2))
+        !link_doorway(&level[CITY16], 2, "undrct1", PIPE_DOORWAY) || !link_doorway(&level[UNDRCT1], PIPE_DOORWAY, "city16", 2))
     {
         return "the pipe's doorways are not as expected";
     }
@@ -504,6 +572,13 @@ static const char *change_rooms(Drm *level, LinkRoom *room, Bank *sounds)
         light_pipe(&level[i]);
     }
 
+    /* after the pipe's light, which the copies take over */
+    if (!copy_part(&level[CITY11], 2, &level[CITY12], 1, pipe_corner, to_cistern) ||
+        !copy_part(&level[UNDRCT1], PIPE_DOORWAY, &level[CITY16], 2, stretch, to_undercity))
+    {
+        return "the pipe's ends are not as expected";
+    }
+
     if (!release_camera(&level[UNDRCT24], 10) || !release_camera(&level[UNDRCT25], 22))
     {
         return "the camera's rooms are not as expected";
@@ -519,6 +594,11 @@ static const char *change_rooms(Drm *level, LinkRoom *room, Bank *sounds)
         !renumber_intros(&level[CITY16], FIRST_ID + 48))
     {
         return "a prototype's room has no objects";
+    }
+
+    if (!add_citizens(&level[CITY9], &level[DISC_CITY9]))
+    {
+        return "the disc's city9 is not as expected";
     }
 
     /* A save has the groups of terrain by their places in the list
@@ -557,7 +637,8 @@ const Route undercity_route =
         { "undrct23", NULL, NULL, READ_LEVEL | READ_BLOCK },
         { "undrct24", NULL, NULL, NEW_LEVEL },
         { "undrct25", NULL, NULL, NEW_LEVEL | NEW_BLOCK },
-        { "undrct26", NULL, NULL, NEW_BLOCK }
+        { "undrct26", NULL, NULL, NEW_BLOCK },
+        { "city9", NULL, NULL, READ_LEVEL }
     },
     UNDERCITY_FILES, change_rooms
 };

@@ -1,5 +1,5 @@
-/* uncut_image.c: which levels it loads. uncut_link.c: doorways that get another room's shape, and uncut_routes.c,
- * which is included with two small ways of the test's own. */
+/* uncut_image.c: which levels it loads. uncut_link.c: doorways that get another room's shape, and a part
+ * of the next room. uncut_routes.c is included with two small ways of the test's own. */
 #include "../../src/uncut_routes.c"
 #include "../common/check.h"
 #include "../common/small_room.h"
@@ -160,6 +160,246 @@ static void test_moved_bounds(void)
 
     drm_free(&d);
     drm_free(&from);
+}
+
+/* the faces that the game reaches from the node or leaf `at` on: each adds 1 to its place in `seen` */
+static void reach(Drm *d, long at, int *seen)
+{
+    int i;
+
+    if (g16(d, at + 0xE) & 2)
+    {
+        for (i = 0; i < g16(d, at + 0xC); i++)
+        {
+            seen[(ptr(d, at + 8) - ptr(d, T(d) + T_FACES)) / FACE_SIZE + i]++;
+        }
+
+        return;
+    }
+
+    CHECK((g16(d, at + 0xE) == 1) && (ptr(d, at + 0x14) != 0) && (ptr(d, at + 0x18) != 0));
+    reach(d, ptr(d, at + 0x14), seen);
+    reach(d, ptr(d, at + 0x18), seen);
+}
+
+/* A node that divides nothing: its plane is 0, and its margins let the game go
+ * to both sides. Its spheres have the middle of the old root's, and hold that
+ * sphere and the leaf. */
+static void check_node(Drm *d, long node, long root, long leaf)
+{
+    int i, k;
+
+    for (k = 0; k < 4; k++)
+    {
+        CHECK((g16(d, node + 8 + k * 2) == (k == 3)) && (g16(d, node + 0x24 + k * 2) == ((k & 1) ? -1 : 1)));
+    }
+
+    CHECK(g32(d, node + 0x10) == 0);
+
+    for (i = 0; i < 2; i++)
+    {
+        int radius = g16(d, node + i * 0x1C + 6) & 0xFFFF;
+        double far = 0;
+
+        for (k = 0; k < 3; k++)
+        {
+            int by = g16(d, leaf + k * 2) - g16(d, root + i * 0x1C + k * 2);
+
+            CHECK(g16(d, node + i * 0x1C + k * 2) == g16(d, root + i * 0x1C + k * 2));
+            far += (double)by * by;
+        }
+
+        CHECK((radius >= sqrt(far) + g16(d, leaf + 6)) && (radius >= (g16(d, root + i * 0x1C + 6) & 0xFFFF)));
+    }
+}
+
+/* A room and a part of the next one. In the game they are 5000 apart, and their
+ * doorways' lowest corners meet. Each room has a tree of a node and two leaves,
+ * and light in both realms that has the vertex's number. */
+static void part_rooms(Drm *d, Drm *from)
+{
+    static const Piece4 here_piece[] = { SILL(100, 1100, 700, 0), WAY(100, 1100, 700, 0, 5) };
+    /* behind the plane, in front of it, across it, in front but for 5 (a ring is not flat), the doorway */
+    static const Piece4 part_piece[] = { SILL(5100, 6100, 1500, 300), SILL(4000, 4900, 800, 300), SILL(4000, 6100, 900, 300),
+        SILL(1100, 5105, 600, 300), WAY(5100, 6100, 900, 10, 8) };
+    static const SmallRoom here = { "here", 1, here_piece, COUNT(here_piece), NULL, 0, 2, 0 };
+    static const SmallRoom part = { "part", 2, part_piece, COUNT(part_piece), NULL, 0, 0, 0 };
+    static const int sphere[2][4] = { { 11, 22, 33, 50 }, { 44, 55, 66, 40000 } };       /* the material realm, the spectral one */
+    long node, leaves;
+    int i, k;
+
+    small_room(d, &here);
+    small_room(from, &part);
+    node = split_group(d, ptr(d, T(d) + T_TREES), 2);
+    p16(d, node + 0xE, 1);
+
+    for (i = 0; i < 8; i++)
+    {
+        p16(d, node + (i / 4) * 0x1C + (i % 4) * 2, sphere[i / 4][i % 4]);
+    }
+
+    split_group(from, ptr(from, T(from) + T_TREES), 4);
+    leaves = ptr(from, ptr(from, T(from) + T_TREES) + 4);
+    p16(from, leaves + LEAF_SIZE + 0xC, 4);         /* without the doorway */
+
+    for (i = 0; i < 2; i++)
+    {
+        Drm *r = i ? from : d;
+        long n = g32(r, T(r) + T_NUMVERTICES), list = append(r, n * 2);
+
+        point_at(r, T(r) + T_MORPHCOLOR, list);
+
+        for (k = 0; k < n; k++)
+        {
+            p16(r, list + k * 2, 100 * (i + 1) + k);
+            p32(r, ptr(r, T(r) + T_VERTICES) + k * VERTEX_SIZE + 8, 1000 * (i + 1) + k);
+        }
+    }
+
+    from->body[ptr(from, T(from) + T_FACES) + 7 * FACE_SIZE + 6] = 2;
+}
+
+/* what makes copy_part refuse: a face of the part, a list or the tree of the room */
+static void other_corner(Drm *d, Drm *from) { (void)d; p16(from, ptr(from, T(from) + T_FACES) + 6 * FACE_SIZE + 2, (int)g32(from, T(from) + T_NUMVERTICES) + 1); }
+static void other_entry(Drm *d, Drm *from) { (void)d; p16(from, ptr(from, T(from) + T_FACES) + 6 * FACE_SIZE + 10, 5000 * 4); }
+static void no_pictures(Drm *d, Drm *from) { (void)from; p32(d, T(d) + T_TEXEND, ptr(d, T(d) + T_TEXSTART)); }
+static void no_leaves(Drm *d, Drm *from) { long tree = ptr(d, T(d) + T_TREES); (void)from; p32(d, tree + 4, ptr(d, tree + 8)); }
+
+/* the other room's faces in front of a plane also go into this one */
+static void test_part(void)
+{
+    static const short at[3] = { 5100, 0, 0 }, look[3] = { -3, 0, 0 }, nowhere[3] = { 100, 0, 0 };
+    static const int move[3] = { -5000, -200, -10 }, taken[4] = { 2, 3, 6, 7 };     /* the faces of the second piece and the fourth */
+    static const struct { const char *name; void (*spoil)(Drm *d, Drm *from); } spoiled[] =
+    {
+        { "a corner that is not there", other_corner }, { "a texture entry that is not there", other_entry },
+        { "a room with no pictures", no_pictures }, { "a room with no leaf", no_leaves }
+    };
+    int seen[16] = { 0 }, a[3], b[3], i, k;
+    long trees, root, leaves, vertices, morph, entry;
+    Drm d, from;
+
+    scenario = "a part of the next room";
+    part_rooms(&d, &from);
+    trees = g32(&d, T(&d) + T_NUMTREES);
+    CHECK(!copy_part(&d, 6, &from, 8, at, look) && !copy_part(&d, 5, &from, 7, at, look));      /* no such doorway */
+    CHECK(!copy_part(&d, 5, &from, 8, nowhere, look) && (g32(&d, T(&d) + T_NUMFACES) == 4));     /* nothing there */
+    CHECK(copy_part(&d, 5, &from, 8, at, look) && !d.bad && !from.bad);
+    CHECK((g32(&d, T(&d) + T_NUMFACES) == 4 + 4) && (g32(&d, T(&d) + T_NUMVERTICES) == 8 + 8) && (g32(&d, T(&d) + T_NUMTREES) == trees));
+
+    /* two new nodes, the old one, two old leaves, two new ones */
+    root = ptr(&d, ptr(&d, T(&d) + T_TREES));
+    leaves = ptr(&d, ptr(&d, T(&d) + T_TREES) + 4);
+    CHECK((leaves == root + 3 * NODE_SIZE) && (ptr(&d, ptr(&d, T(&d) + T_TREES) + 8) == leaves + 4 * LEAF_SIZE));
+
+    for (i = 0; i < 4; i++)
+    {
+        check_node(&d, root + (i / 2) * NODE_SIZE, root + 2 * NODE_SIZE, leaves + (2 + i % 2) * LEAF_SIZE);
+    }
+
+    reach(&d, root, seen);
+
+    for (i = 0; i < 8; i++)
+    {
+        CHECK(seen[i] == 1);
+    }
+
+    vertices = ptr(&d, T(&d) + T_VERTICES);
+    morph = ptr(&d, T(&d) + T_MORPHCOLOR);
+
+    for (i = 0; i < 4; i++)
+    {
+        long face = ptr(&d, T(&d) + T_FACES) + (4 + i) * FACE_SIZE, old = ptr(&from, T(&from) + T_FACES) + taken[i] * FACE_SIZE;
+
+        for (k = 0; k < 3; k++)
+        {
+            int v = g16(&d, face + k * 2), w = g16(&from, old + k * 2);
+
+            corner(&d, face, k, a);
+            corner(&from, old, k, b);
+            CHECK((a[0] == b[0] + move[0]) && (a[1] == b[1] + move[1]) && (a[2] == b[2] + move[2]));
+            CHECK((g32(&d, vertices + v * VERTEX_SIZE + 8) == 2000 + w) && (g16(&d, morph + v * 2) == 200 + w));
+        }
+
+        looks(&d, face, &a[0], &a[1]);
+        CHECK((a[0] == a[1]) && (g16(&d, face + 6) == g16(&from, old + 6)));
+        entry = ptr(&d, T(&d) + T_TEXSTART) + g16(&d, face + 10);
+        CHECK((entry + ENTRY_SIZE <= ptr(&d, T(&d) + T_TEXEND)) && (g16(&d, face + 10) == (2 + i / 2) * ENTRY_SIZE));
+        CHECK(memcmp(d.body + entry, from.body + ptr(&from, T(&from) + T_TEXSTART) + g16(&from, old + 10), ENTRY_SIZE) == 0);
+    }
+
+    drm_free(&d);
+    drm_free(&from);
+
+    for (i = 0; i < COUNT(spoiled); i++)
+    {
+        scenario = spoiled[i].name;
+        part_rooms(&d, &from);
+        spoiled[i].spoil(&d, &from);
+        CHECK(!copy_part(&d, 5, &from, 8, at, look));
+        drm_free(&d);
+        drm_free(&from);
+    }
+}
+
+/* A group of the disc's with two leaves goes into an empty one of the prototype's
+ * room, each half to a place of its own. */
+static void test_group(void)
+{
+    static const Piece4 here_piece[] = { SILL(0, 1000, 500, 0) };
+    static const Piece4 disc_piece[] = { SILL(0, 1000, 700, 0), SILL(3000, 4000, 700, 0) };
+    static const SmallRoom here = { "here", 1, here_piece, COUNT(here_piece), NULL, 0, 0, 0 };
+    static const SmallRoom disc_room = { "here", 1, disc_piece, COUNT(disc_piece), NULL, 0, 1, 0 };
+    static const short at[3] = { 2000, 0, 0 }, low[3] = { -1, 0, 0 }, high[3] = { 1, 0, 0 }, every[3] = { 0 }, nowhere[3] = { 9000, 0, 0 };
+    static const int to[2][3] = { { 10, 20, 30 }, { -500, 0, 7 } };
+    long trees, group;
+    int seen[8] = { 0 }, a[3], b[3], i, k;
+    Drm d, disc;
+
+    scenario = "an empty group gets the disc's faces";
+    small_room(&disc, &disc_room);
+    group = ptr(&disc, T(&disc) + T_TREES) + TREE_SIZE;
+    split_group(&disc, group, 2);
+    p16(&disc, group + 0x12, 2);
+    p16(&disc, ptr(&disc, group - TREE_SIZE + 4) + 0xC, 2);     /* the first group has other faces */
+    small_room(&d, &here);
+    add_empty_groups(&d, 0, 2);
+    CHECK(!take_group(&d, &disc, 7, at, low, to[0]) && !take_group(&d, &disc, 2, at, low, to[0]) && !take_group(&d, &disc, 1, nowhere, high, to[0]));
+    CHECK(take_group(&d, &disc, 1, at, low, to[0]) && take_group(&d, &disc, 1, at, high, to[1]) && !d.bad && !disc.bad);
+    CHECK((g32(&d, T(&d) + T_NUMTREES) == 4) && (g32(&d, T(&d) + T_NUMFACES) == 2 + 4));
+
+    trees = ptr(&d, T(&d) + T_TREES);
+    CHECK((g16(&d, trees + TREE_SIZE + 0x1A) == 1) && (g16(&d, trees + TREE_SIZE + 0x12) == 2) && (g16(&d, trees + 2 * TREE_SIZE + 0x1A) == 2));
+    CHECK((ptr(&d, trees + TREE_SIZE + 8) - ptr(&d, trees + TREE_SIZE + 4)) / LEAF_SIZE == 2);
+    reach(&d, ptr(&d, trees + TREE_SIZE), seen);
+
+    for (i = 0; i < 6; i++)
+    {
+        CHECK(seen[i] == (i >= 2));
+    }
+
+    for (i = 0; i < 12; i++)
+    {
+        corner(&d, ptr(&d, T(&d) + T_FACES) + (2 + i / 3) * FACE_SIZE, i % 3, a);
+        corner(&disc, ptr(&disc, T(&disc) + T_FACES) + (i / 3) * FACE_SIZE, i % 3, b);
+
+        for (k = 0; k < 3; k++)
+        {
+            CHECK(a[k] == b[k] + to[i / 6][k]);
+        }
+    }
+
+    scenario = "the other empty group stays empty";
+    CHECK((ptr(&d, trees + 2 * TREE_SIZE + 8) - ptr(&d, trees + 2 * TREE_SIZE + 4) == LEAF_SIZE) &&
+          (ptr(&d, trees + 2 * TREE_SIZE) == ptr(&d, trees + 2 * TREE_SIZE + 4)) && (g16(&d, ptr(&d, trees + 2 * TREE_SIZE) + 0xC) == 0));
+    drm_free(&d);
+
+    scenario = "a whole group";
+    small_room(&d, &here);
+    add_empty_groups(&d, 0, 1);
+    CHECK(take_group(&d, &disc, 1, at, every, to[0]) && (g32(&d, T(&d) + T_NUMFACES) == 2 + 4));
+    drm_free(&d);
+    drm_free(&disc);
 }
 
 /* a new wall: its normals look to +y, its picture stands upright, and its group has it in its bounds */
@@ -324,7 +564,7 @@ static void take(void *ctx, const char *path, const unsigned char *data, long si
     if ((strstr(path, "one1.drm") != NULL) || (strstr(path, "four1.drm") != NULL))
     {
         CHECK(drm_load(&d, data, size) && (g32(&d, L_UNIT_ID) == 1234));
-        CHECK(strcmp((char *)d.body + ptr(&d, 0xF4), (served == 0) ? "uw" : "ow") == 0);     /* a room's own music stays */
+        CHECK(strcmp((char *)d.body + ptr(&d, 0xF4), (served == 0) ? "uw" : "ml") == 0);     /* also in the place of a room's own */
         drm_free(&d);
     }
 
@@ -358,6 +598,133 @@ static void test_routes(void)
     CHECK(!uncut_routes(give, take, NULL, report, sizeof(report)) && (served == 0));
     CHECK(strcmp(report, "a door is not as expected") == 0);
     wrong = NULL;
+}
+
+/* --- a prototype's room that keeps its own objects --- */
+
+static const SmallObject door_object[] = { { "raziel", 0, 9001, { 0 }, 0 }, { "spldum", 0, 9002, { 0 }, 1 }, { "plswtch", 0, 9003, { 0 }, 0 } };
+static const SmallObject old_object[] = { { "raziel", 0, 11, { 0 }, 0 } };
+
+static void test_own_room(void)
+{
+    static const SmallRoom own = { "cave1", 61, wide_piece, COUNT(wide_piece), door_object, COUNT(door_object), 1, 1 };
+    static const SmallRoom old = { "cave1", 0, wide_piece, COUNT(wide_piece), old_object, COUNT(old_object), 3, 0 };
+    static const char *const objects[] = { "spldum" };
+    static const int id[] = { -1, 1, 2, 3, -1 };       /* of the groups: the door is group 1 */
+    long unit = hash_unit("cave1"), ev, trees;
+    Drm d, disc;
+    int i;
+
+    scenario = "a room keeps its objects, with new IDs";
+    small_room(&d, &own);
+    small_room(&disc, &old);
+    trees = ptr(&d, T(&d) + T_TREES);
+    p32(&d, trees + TREE_SIZE + 0x1C, 9002);            /* BSPTree.splineID: what moves the door */
+    ev = add_event(&d, 2);
+    event_object(&d, ev, EVENT_ID_INSTANCE, 0, 61, 9003);
+    event_object(&d, ev, EVENT_ID_EVENT, 1, 61, 0);
+    p32(&disc, 0x13C, 77);
+    CHECK(keep_place(&d, &disc, "cave1", 6700, objects, 1, 1) && !d.bad);
+    CHECK((g32(&d, L_UNIT_ID) == unit) && (g32(&d, 0x13C) == 77) && has_object(&d, "spldum") && !has_object(&d, "plswtch"));
+
+    for (i = 0; i < COUNT(door_object); i++)
+    {
+        CHECK(g32(&d, find_intro(&d, door_object[i].name, 0) + 0x14) == 6700 + i);
+    }
+
+    ev = find_event(&d, 2);
+    CHECK((find_object(&d, ev, EVENT_ID_INSTANCE, O_ID, 6702) != 0) && (find_object(&d, ev, EVENT_ID_INSTANCE, O_UNIT, unit) != 0) &&
+          (find_object(&d, ev, EVENT_ID_EVENT, O_UNIT, unit) != 0) && (find_object(&d, find_event(&d, 1), EVENT_ID_SIGNAL, O_UNIT, unit) != 0));
+
+    scenario = "its door still knows what moves it";
+    trees = ptr(&d, T(&d) + T_TREES);
+    CHECK((g32(&d, T(&d) + T_NUMTREES) == 5) && (g32(&d, trees + TREE_SIZE + 0x1C) == 6701) && (g32(&d, trees + 0x1C) == 0));
+
+    for (i = 1; i < COUNT(id); i++)
+    {
+        CHECK(g16(&d, trees + i * TREE_SIZE + 0x1A) == id[i]);
+    }
+
+    drm_free(&d);
+
+    scenario = "a script that waits for another room";
+    small_room(&d, &own);
+    event_object(&d, find_event(&d, 1), EVENT_ID_SIGNAL, -5, 62, 0);
+    CHECK(!keep_place(&d, &disc, "cave1", 6700, objects, 1, 1));
+    drm_free(&d);
+
+    scenario = "the disc's room has fewer groups";
+    small_room(&d, &own);
+    p32(&disc, T(&disc) + T_NUMTREES, 1);
+    CHECK(!keep_place(&d, &disc, "cave1", 6700, objects, 1, 1));
+    drm_free(&d);
+    drm_free(&disc);
+}
+
+/* --- the light of a later room --- */
+
+/* the colours of the material realm, and those of the spectral realm as 5 bits each */
+static void set_light(Drm *d, long v, int r, int g, int b, int spectral)
+{
+    long at = ptr(d, T(d) + T_VERTICES) + v * VERTEX_SIZE + 8;
+
+    d->body[at] = (unsigned char)r;
+    d->body[at + 1] = (unsigned char)g;
+    d->body[at + 2] = (unsigned char)b;
+    p16(d, ptr(d, T(d) + T_MORPHCOLOR) + v * 2, spectral);
+}
+
+static int has_light(Drm *d, long v, int r, int g, int b, int spectral)
+{
+    long at = ptr(d, T(d) + T_VERTICES) + v * VERTEX_SIZE + 8;
+
+    return (d->body[at] == r) && (d->body[at + 1] == g) && (d->body[at + 2] == b) &&
+        ((g16(d, ptr(d, T(d) + T_MORPHCOLOR) + v * 2) & 0x7FFF) == spectral);
+}
+
+/* The later room is the older one without its last piece, 1000 further along x and
+ * up to 2 units off. */
+static void test_light(void)
+{
+    static const Piece4 piece[] = { SILL(0, 1000, 0, 0), SILL(2000, 3000, 0, 0), SILL(3040, 4000, 0, 0) };
+    static const Piece4 later_piece[] = { SILL(1002, 1998, 1, 0), SILL(3000, 4000, 0, -2) };
+    static const SmallRoom older = { "cave1", 0, piece, COUNT(piece), NULL, 0, 0, 0 }, later = { "cave1", 0, later_piece, COUNT(later_piece), NULL, 0, 0, 0 };
+    static const int by[3] = { -1000, 0, 0 }, far[3] = { 3000, 0, 0 };
+    Drm d, like;
+    int v;
+
+    scenario = "a room gets the later one's light";
+    small_room(&d, &older);
+    small_room(&like, &later);
+    CHECK(!take_light(&d, &like, by));                  /* no light for the spectral realm */
+    point_at(&d, T(&d) + T_MORPHCOLOR, append(&d, g32(&d, T(&d) + T_NUMVERTICES) * 2));
+    point_at(&like, T(&like) + T_MORPHCOLOR, append(&like, g32(&like, T(&like) + T_NUMVERTICES) * 2));
+
+    for (v = 0; v < 12; v++)
+    {
+        set_light(&d, v, 100, (v < 8) ? 50 : 10, 20, (3 << 10) | (30 << 5) | 5);
+    }
+
+    for (v = 0; v < 8; v++)
+    {
+        set_light(&like, v, 110 + v, 30, 25, (4 << 10) | (31 << 5) | (6 + v));
+    }
+
+    CHECK(take_light(&d, &like, by) && !d.bad);
+
+    for (v = 0; v < 8; v++)
+    {
+        CHECK(has_light(&d, v, 110 + v, 30, 25, (4 << 10) | (31 << 5) | (6 + v)));
+    }
+
+    scenario = "a corner without a twin changes as the nearest one does";
+    CHECK(has_light(&d, 8, 115, 0, 25, (4 << 10) | (31 << 5) | 11));        /* beside corner 5, and no colour is less than 0 */
+    CHECK(has_light(&d, 11, 116, 0, 25, (4 << 10) | (31 << 5) | 12));       /* beside corner 6 */
+
+    scenario = "a room of another shape gives no light";
+    CHECK(!take_light(&d, &like, far));
+    drm_free(&d);
+    drm_free(&like);
 }
 
 /* --- the check of a level at its load --- */
@@ -592,8 +959,12 @@ int main(void)
     test_unit_ids();
     test_doorways();
     test_moved_bounds();
+    test_part();
+    test_group();
     test_wall();
     test_base();
+    test_own_room();
+    test_light();
     test_routes();
     test_block();
     test_table();

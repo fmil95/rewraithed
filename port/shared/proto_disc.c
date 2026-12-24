@@ -688,41 +688,67 @@ static int has_file_of_size(ProtoBigFile *bf, const char *path, long expected)
     return (data != NULL) && (size == expected);
 }
 
-/* The two rooms between the Human Citadel and the Undercity, which the later
- * builds lack. The sizes tell this build from January's. */
-static int is_february_disc(const char *image, void *ctx)
+/* an early build whose two rooms have these sizes */
+static int has_rooms(const char *image, const char *path, long size, const char *otherPath, long otherSize)
 {
     ProtoBigFile *bf = proto_bigfile_open(image);
-    int february;
-
-    (void)ctx;
+    int found;
 
     if (bf == NULL)
     {
         return 0;
     }
 
-    february = proto_bigfile_early(bf) &&
-        has_file_of_size(bf, "\\kain2\\area\\city\\bin\\city12.drm", 24332) &&
-        has_file_of_size(bf, "\\kain2\\area\\city\\bin\\city16.drm", 25224);
+    found = proto_bigfile_early(bf) && has_file_of_size(bf, path, size) && has_file_of_size(bf, otherPath, otherSize);
     proto_bigfile_close(bf);
 
-    return february;
+    return found;
+}
+
+/* The two rooms between the Human Citadel and the Undercity, which the later
+ * builds lack. The sizes tell this build from January's. */
+static int is_february_disc(const char *image, void *ctx)
+{
+    (void)ctx;
+
+    return has_rooms(image, "\\kain2\\area\\city\\bin\\city12.drm", 24332, "\\kain2\\area\\city\\bin\\city16.drm", 25224);
+}
+
+/* The two caves beside the snow canyon. They are empty, and smaller, on the
+ * other disc of February. */
+static int is_february_16_disc(const char *image, void *ctx)
+{
+    (void)ctx;
+
+    return has_rooms(image, "\\kain2\\area\\mrlock\\bin\\mrlock7.drm", 77382, "\\kain2\\area\\mrlock\\bin\\mrlock8.drm", 80562);
 }
 
 static const struct
 {
     const char *name;
+    const char *date;
     int (*check)(const char *image, void *ctx);
 } discs[PROTO_DISC_COUNT] =
 {
-    { "February 4, 1999", is_february_disc },
-    { "April 14, 1999", is_april_disc },
+    { "February 4, 1999", "1999-02-04", is_february_disc },
+    { "February 16, 1999", "1999-02-16", is_february_16_disc },
+    { "April 14, 1999", "1999-04-14", is_april_disc },
 };
 
 const char *proto_disc_name(ProtoDisc disc)
 {
     return discs[disc].name;
+}
+
+ProtoDisc proto_disc_by_date(const char *date)
+{
+    int i;
+
+    for (i = 0; (i < PROTO_DISC_COUNT) && (strcmp(discs[i].date, date) != 0); i++)
+    {
+    }
+
+    return (ProtoDisc)i;
 }
 
 int proto_disc_date(const char *image, char *date, size_t size)

@@ -1,8 +1,8 @@
 /* All start-up builders with the player's own files. REWRAITHED_TEST_FILES is
  * the folder of an install, with `disc` (retail, which -uncut needs),
- * `proto/february`, `proto/april` and `lost`. It is only read. Without one of
- * these the test is skipped. After that, a file that a builder does not find is a
- * fault.
+ * `proto/february`, `proto/february-16`, `proto/april` and `lost`. It is only
+ * read. Without one of these the test is skipped. After that, a file that a
+ * builder does not find is a fault.
  *
  * It checks what must be true of any level file, and no value of the discs. Then
  * it walks through all doorways of the game. The next room must already be
@@ -28,7 +28,7 @@
 #include <string.h>
 
 enum { SKIPPED = 77, MAX_FILES = 400, NO_SIGNAL = 0xFFFF, SIGNAL_FACE = 0xC0 };
-enum { DISC, FEBRUARY_DISC, APRIL_DISC, DISCS };
+enum { DISC = PROTO_DISC_COUNT, DISCS };      /* the prototypes' have the numbers of ProtoDisc */
 
 static const char *root;
 static ProtoBigFile *disc[DISCS];
@@ -87,7 +87,7 @@ static unsigned char *read_april(void *ctx, const char *path, long *size)
 {
     (void)ctx;
 
-    return proto_bigfile_read(disc[APRIL_DISC], path, size);
+    return proto_bigfile_read(disc[PROTO_DISC_APRIL], path, size);
 }
 
 static unsigned char *read_lost(void *ctx, const char *path, long *size)
@@ -114,11 +114,12 @@ static unsigned char *read_sunlight(void *ctx, const char *path, long *size)
 
 static unsigned char *read_route(void *ctx, const char *build, const char *path, long *size)
 {
-    unsigned char *data = proto_bigfile_read(disc[(build == NULL) ? DISC : (strcmp(build, APRIL) == 0) ? APRIL_DISC : FEBRUARY_DISC], path, size);
+    int lost = (build != NULL) && (strcmp(build, LOST) == 0);
+    unsigned char *data = lost ? NULL : proto_bigfile_read(disc[(build == NULL) ? DISC : proto_disc_by_date(build)], path, size);
 
     (void)ctx;
 
-    return ((data != NULL) || (build != NULL)) ? data : whole_file("", path, size);
+    return ((data != NULL) || ((build != NULL) && !lost)) ? data : whole_file("", path, size);
 }
 
 /* --- the builders, in the game's order: the first file with a path is the one that it loads --- */
@@ -135,6 +136,13 @@ static int undercity(UncutReadFile read, UncutAddFile add, void *ctx, char *repo
     (void)read;
 
     return uncut_undercity(read_route, add, ctx, report, size);
+}
+
+static int spirit_forge(UncutReadFile read, UncutAddFile add, void *ctx, char *report, size_t size)
+{
+    (void)read;
+
+    return uncut_spirit_forge(read_route, add, ctx, report, size);
 }
 
 static int spirit_cast(UncutReadFile read, UncutAddFile add, void *ctx, char *report, size_t size)
@@ -171,6 +179,7 @@ static const struct
     { "Turel's fight", uncut_turel_scene, read_both },
     { "the way to the Retreat", uncut_lair_retreat, read_both },
     { "the Undercity", undercity, NULL },
+    { "the Spirit Forge", spirit_forge, NULL },
     { "the Lost Levels' music", lost_music, read_lost },
     { "the Spirit Glyph's cast", spirit_cast, read_disc },
     { "a possessed Turelim's arms", monster_clip, read_disc }
@@ -432,7 +441,7 @@ static void test_files(void)
 
         if (ends_with(m->path, ".crm"))
         {
-            CHECK(m->size == CRM_SIZE);
+            CHECK((m->size == CRM_SIZE) || (strstr(m->path, "\\object\\") != NULL));
         }
         else if (ends_with(m->path, ".drm"))
         {
@@ -673,14 +682,14 @@ static const struct
     int limit;
 } known[] =
 {
-    { "mrlock5", "mrlock6", 87 }, { "mrlock2", "mrlock3", 40 }, { "lair12", "lair4", 36 }, { "adda1", "oracle2", 28 },
+    { "mrlock5", "mrlock6", 87 }, { "mrlock2", "mrlock3", 38 }, { "lair12", "lair4", 36 }, { "adda1", "oracle2", 28 },
     { "mrlock12", "lair11", 28 }, { "lair11", "lair4", 24 }, { "lair31", "lair9", 22 }, { "lair7", "lair9", 14 },
     { "lair9", "lair20", 14 }, { "lair17", "lair9", 14 }, { "lair21", "lair9", 14 }, { "lair9", "lair6", 11 },
     { "lair9", "lair7", 11 }, { "lair9", "lair16", 11 }, { "lair9", "lair17", 11 }, { "lair9", "lair21", 11 },
     { "lair9", "lair31", 11 }, { "nightb5", "adda1", 10 }, { "undrct12", "undrct11", 6 }, { "lair2", "lair24", 4 },
     { "mrlock2", "mrlock1", 4 }, { "oracle1", "oracle23", 4 }, { "mrlock9", "lair4", 3 }, { "oracle2", "adda1", 3 },
     { "adda1", "nightb5", 2 }, { "lair2", "lair23", 2 }, { "lair2", "lair25", 2 }, { "mrlock3", "lair9", 2 },
-    { "mrlock7", "mrlock1", 2 }, { "treat11", "retreat1", 2 }, { "lair4", "lair11", 1 }, { "lair4", "lair12", 1 },
+    { "mrlock7", "mrlock1", 6 }, { "treat11", "retreat1", 2 }, { "lair4", "lair11", 1 }, { "lair4", "lair12", 1 },
     { "mrlock6", "mrlock5", 1 }, { "mrlock7", "mrlock8", 1 }, { "oracle5", "oracle3", 1 },
     { "retreat1", "treat11", 1 }, { "undrct3", "undrct26", 1 }, { "undrct15", "undrct16", 1 }
 };
@@ -1026,7 +1035,10 @@ static void test_gates(World *w)
 
 int main(void)
 {
-    static const char *const folder[DISCS] = { "disc", "proto/february", "proto/april" };
+    static const char *const folder[DISCS] =
+    {
+        [PROTO_DISC_FEBRUARY] = "proto/february", [PROTO_DISC_FEBRUARY_16] = "proto/february-16", [PROTO_DISC_APRIL] = "proto/april", [DISC] = "disc"
+    };
     char path[600], image[600];
     unsigned char *file;
     long size;

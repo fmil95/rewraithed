@@ -34,17 +34,16 @@
  * Spectral blade, and back in the material realm the picked reaver again.
  * The Fire Reaver still goes out under water, as in the game.
  *
- * The Water Forge (aluka47 with -uncut, lost_levels.c) gives Raziel the
- * Water Reaver's ability, the Sunlight Forge (forge6 with -uncut,
- * uncut_forges.c) the Sunlight Reaver's; once the forge's scene is over, and
- * whenever a game where he has it starts, that reaver is picked for him as
- * on the page.
+ * The Water Forge, the Sunlight Forge and the Spirit Forge (`forges`) give Raziel
+ * the ability of their reaver. When the forge's scene is over, that reaver is
+ * picked for him as on the page. So it is when a game where he has it starts.
  */
 #include "common.h"
 #include "Game/INSTANCE.h"
 #include "Game/DEBUG.h"
 #include "Game/MONSTER/MONLIB.h"
 #include "uncut_force.h"
+#include "uncut_spirit.h"
 
 #include <stdio.h>
 
@@ -59,19 +58,14 @@ int port_has_flag(const char *name);  /* pc_main.c */
 #define ABILITY_SOUL_REAVER 0x9             /* the debug menu's Soul Reaver ability */
 
 #define CUT_POSSESSION  0x1
-#define CUT_SPIRIT      0x2
 
-static long cutToggles = CUT_POSSESSION | CUT_SPIRIT;
+static long cutToggles = CUT_POSSESSION;
 static long cutReavers;         /* 1 << reaver number, one at most */
 static long shownReavers;       /* what the page showed last frame */
 static int pendingReaver;       /* imbue this for a few more frames */
 static int pendingFrames;
 static int wasMaterial = -1;    /* the realm last frame */
-static int waterGiven;          /* the Water Reaver was picked for its ability */
-static int sunlightGiven;       /* the Sunlight Reaver was picked for its ability */
-
-#define ABILITY_SUNLIGHT_REAVER REAVER_BIT(3)   /* the Sunlight Forge's (12) */
-#define ABILITY_WATER_REAVER    REAVER_BIT(4)   /* the Water Forge's (13) */
+static long givenReavers;       /* those picked for their forge's ability, as in cutReavers */
 
 extern STracker StreamTracker;
 
@@ -85,7 +79,7 @@ static void set_game_time(long *time)
 DebugMenuLine port_cutContentMenu[] = {
     {DEBUG_LINE_TYPE_MENU, 0, 0, "MAIN MENU...", (long *)standardMenu, 0},
     {DEBUG_LINE_TYPE_BIT, 0, 0, "Possession", &cutToggles, CUT_POSSESSION},
-    {DEBUG_LINE_TYPE_BIT, 0, 0, "Spirit Glyph", &cutToggles, CUT_SPIRIT},
+    {DEBUG_LINE_TYPE_BIT, 0, 0, "Spirit Glyph", (long *)&debugRazielFlags1, ABILITY_SPIRIT_GLYPH},
     {DEBUG_LINE_TYPE_BIT, 0, 0, "Amplified Force", (long *)&debugRazielFlags1, ABILITY_AMPLIFIED_FORCE},
     {DEBUG_LINE_TYPE_BIT, 0, 0, "Sunlight Reaver", &cutReavers, 1 << 3},
     {DEBUG_LINE_TYPE_BIT, 0, 0, "Water Reaver", &cutReavers, 1 << 4},
@@ -100,11 +94,6 @@ DebugMenuLine port_cutContentMenu[] = {
 int port_cut_possession_on(void)
 {
     return (cutToggles & CUT_POSSESSION) != 0;
-}
-
-int port_cut_spirit_on(void)
-{
-    return (cutToggles & CUT_SPIRIT) != 0;
 }
 
 /* the reaver Raziel holds, from the debug flags the game keeps in step */
@@ -218,18 +207,23 @@ static int scene_playing(void)
     return 0;
 }
 
-/* The forges' scenes speak only at the first forge: the Fire Forge (huba12
- * with -uncut, uncut_forges.c) says voice 409, the Water Forge (aluka47,
- * lost_levels.c) and the Sunlight Forge (forge6, uncut_forges.c) voice 395;
- * when Raziel already holds another forge's reaver, the line plays nothing
- * and the scene goes on silent (EVENT_ExecuteActionCommand, ATTR_VOICEPLAY,
- * fixups). */
-#define FIRE_FORGE_UNIT     7008    /* huba12 */
-#define FIRE_FORGE_VOICE    409
-#define WATER_FORGE_UNIT    21429   /* aluka47 */
-#define WATER_FORGE_VOICE   395
-#define SUNLIGHT_FORGE_UNIT 18356   /* forge6 */
-#define ABILITY_FIRE_REAVER REAVER_BIT(6)
+/* Each forge's scene has a line, but only the first forge speaks. When Raziel
+ * already holds another forge's reaver, the line plays nothing and the scene goes
+ * on silent (EVENT_ExecuteActionCommand, ATTR_VOICEPLAY, fixups). */
+static const struct
+{
+    long unit, voice;
+    int reaver;
+    const char *name;           /* NULL: the game's own reaver, which needs no pick */
+} forges[] =
+{
+    { 7008, 409, 6, NULL },                 /* the Fire Forge: huba12, uncut_forges.c */
+    { 21429, 395, 4, "Water" },             /* aluka47, lost_levels.c */
+    { 18356, 395, 3, "Sunlight" },          /* forge6, uncut_forges.c */
+    { 3408, 395, 7, "Spirit" }              /* city4, uncut_spirit_forge.c */
+};
+
+#define FORGES          ((int)(sizeof(forges) / sizeof(forges[0])))
 
 /* huba12's music is aluka47's, "al". Leaving the forge (music variable
  * 126 back to 0), "al" restarts its aluka section, which only ends for a
@@ -278,31 +272,27 @@ void port_uncut_music_wait(int state)
 long port_uncut_forge_voice(long number)
 {
     Instance *player = gameTrackerX.playerInstance;
-    long other;
+    long others = 0;
+    int i, here = -1;
 
     if (!port_has_flag("-uncut") || (player == NULL))
     {
         return number;
     }
 
-    if ((number == FIRE_FORGE_VOICE) && (player->currentStreamUnitID == FIRE_FORGE_UNIT))
+    for (i = 0; i < FORGES; i++)
     {
-        other = ABILITY_WATER_REAVER | ABILITY_SUNLIGHT_REAVER;
-    }
-    else if ((number == WATER_FORGE_VOICE) && (player->currentStreamUnitID == WATER_FORGE_UNIT))
-    {
-        other = ABILITY_FIRE_REAVER | ABILITY_SUNLIGHT_REAVER;
-    }
-    else if ((number == WATER_FORGE_VOICE) && (player->currentStreamUnitID == SUNLIGHT_FORGE_UNIT))
-    {
-        other = ABILITY_FIRE_REAVER | ABILITY_WATER_REAVER;
-    }
-    else
-    {
-        return number;
+        if ((forges[i].unit == player->currentStreamUnitID) && (forges[i].voice == number))
+        {
+            here = i;
+        }
+        else
+        {
+            others |= REAVER_BIT(forges[i].reaver);
+        }
     }
 
-    if (INSTANCE_Query(player, queryRazielAbilities) & other)
+    if ((here >= 0) && (INSTANCE_Query(player, queryRazielAbilities) & others))
     {
         printf("[rewraithed] -uncut: the forge's voice %ld is skipped (not the first forge)\n", number);
         return -1;
@@ -311,32 +301,36 @@ long port_uncut_forge_voice(long number)
     return number;
 }
 
-/* a forge's ability: its reaver (`reaver`), after the scene */
-static void forge_reaver(long ability, int reaver, int *given, const char *name)
+/* each forge's ability: its reaver, after the scene */
+static void forge_reavers(void)
 {
-    long abilities = INSTANCE_Query(gameTrackerX.playerInstance, queryRazielAbilities);
+    long abilities = INSTANCE_Query(gameTrackerX.playerInstance, queryRazielAbilities), of = 0;
+    int i;
 
-    if (!(abilities & ability))
+    for (i = 0; i < FORGES; i++)
     {
-        *given = 0;         /* a game without it */
-        return;
+        of |= 1 << forges[i].reaver;
     }
 
-    if (*given || (gameTrackerX.gameMode != 0) || scene_playing())
+    for (i = 0; i < FORGES; i++)
     {
-        return;
-    }
+        long reaver = 1 << forges[i].reaver;
 
-    *given = 1;
-
-    /* none picked, or another forge's: this one's (a pick on the page
-     * stays) */
-    if ((cutReavers == 0) || (cutReavers == (1 << 3)) || (cutReavers == (1 << 4)))
-    {
-        if (cutReavers != (1 << reaver))
+        if (!(abilities & REAVER_BIT(forges[i].reaver)))
         {
-            cutReavers = 1 << reaver;
-            printf("[rewraithed] -uncut: the %s Forge's %s Reaver\n", name, name);
+            givenReavers &= ~reaver;        /* a game without it */
+        }
+        else if ((forges[i].name != NULL) && !(givenReavers & reaver) && (gameTrackerX.gameMode == 0) && !scene_playing())
+        {
+            givenReavers |= reaver;
+
+            /* none picked, or another forge's: this one's (a pick on the page
+             * stays) */
+            if (!(cutReavers & ~of) && (cutReavers != reaver))
+            {
+                cutReavers = reaver;
+                printf("[rewraithed] -uncut: the %s Forge's %s Reaver\n", forges[i].name, forges[i].name);
+            }
         }
     }
 }
@@ -351,8 +345,7 @@ void port_cut_content_frame(void)
         return;
     }
 
-    forge_reaver(ABILITY_WATER_REAVER, 4, &waterGiven, "Water");
-    forge_reaver(ABILITY_SUNLIGHT_REAVER, 3, &sunlightGiven, "Sunlight");
+    forge_reavers();
 
     if (cutReavers != shownReavers)
     {

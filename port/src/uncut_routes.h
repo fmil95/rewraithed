@@ -1,6 +1,6 @@
 /*
- * -uncut: the ways to the Oracle's Cave, the Smokestack and the Undercity as
- * in the prototypes (uncut_routes.c).
+ * -uncut: the ways to the Oracle's Cave, the Smokestack and the Undercity, and
+ * the Spirit Forge, as in the prototypes (uncut_routes.c).
  */
 #ifndef REWRAITHED_UNCUT_ROUTES_H
 #define REWRAITHED_UNCUT_ROUTES_H
@@ -10,16 +10,17 @@
 #include "uncut_link.h"     /* Drm, LinkRoom */
 #include "uncut_script.h"   /* Bank */
 
-/* A file by its game path: malloc'd, or NULL. `build` is a prototype's date, or
- * NULL for the disc and the Lost Levels. */
+/* A file by its game path: malloc'd, or NULL. `build` is a prototype's date,
+ * LOST, or NULL for the disc and then the Lost Levels. */
 typedef unsigned char *(*RouteRead)(void *ctx, const char *build, const char *path, long *size);
 
-/* The ways to the Oracle's Cave and to the Smokestack, and the way through the
- * Undercity. Each changes its rooms and gives them to `add`. It gives none when a
- * file is missing or not as expected. Returns 1, or 0. `report` tells what was
- * made or why not. */
+/* The ways to the Oracle's Cave and to the Smokestack, the way through the
+ * Undercity, and the Spirit Forge. Each changes its rooms and gives them to `add`,
+ * or none of them when a file is missing or not as expected. Returns 1, or 0.
+ * `report` tells what was made or why not. */
 int uncut_routes(RouteRead read, UncutAddFile add, void *ctx, char *report, size_t reportSize);
 int uncut_undercity(RouteRead read, UncutAddFile add, void *ctx, char *report, size_t reportSize);
+int uncut_spirit_forge(RouteRead read, UncutAddFile add, void *ctx, char *report, size_t reportSize);
 
 /* --- the parts of a way, for uncut_routes.c --- */
 
@@ -31,15 +32,17 @@ int uncut_undercity(RouteRead read, UncutAddFile add, void *ctx, char *report, s
 #define NEW_SOUNDS      32      /* the two for a room that has none, which the way makes */
 
 #define FEBRUARY        "1999-02-04"
+#define FEBRUARY_16     "1999-02-16"
 #define APRIL           "1999-04-14"
+#define LOST            "lost"          /* the Lost Levels' room, where the disc has one with that name */
 
 typedef struct
 {
     const char *name;           /* a room, or an object with a new name */
     const char *newName;
-    const char *build;          /* the prototype's date, or NULL for the game's files */
+    const char *build;          /* as in RouteRead */
     short parts;
-    const char *music;          /* the area's, for a room without its own (name_music) */
+    const char *music;          /* the area's (name_music), or NULL: the file's own */
 } RouteFile;
 
 #define ROUTE_FILES     31      /* each has a bit in ImageMove.rooms */
@@ -58,12 +61,14 @@ typedef struct
 extern const Route oracle_route;        /* uncut_oracle_route.c */
 extern const Route smokestack_route;    /* uncut_smokestack.c */
 extern const Route undercity_route;     /* uncut_undercity.c */
+extern const Route spirit_forge_route;  /* uncut_spirit_forge.c */
 
 /* The files of the Undercity: a place in its list, and a bit of ImageMove.rooms */
 enum
 {
     CITY8, CITY9, CITY10, CITY11, CITY12, CITY16, UNDRCT1, UNDRCT2, UNDRCT3, UNDRCT4, UNDRCT5, UNDRCT8, UNDRCT9, UNDRCT10, UNDRCT11,
     UNDRCT12, UNDRCT15, UNDRCT16, UNDRCT17, UNDRCT20, UNDRCT21, UNDRCT22, UNDRCT23, UNDRCT24, UNDRCT25, UNDRCT26,
+    DISC_CITY9,                 /* the disc's, for its contents */
     UNDERCITY_FILES
 };
 
@@ -75,7 +80,7 @@ int undercity_textures(Drm *level, LinkRoom *room);
  * falls when undrct5's gate shuts (uncut_undercity_rooms.c). 1, or 0. */
 int undercity_scripts(Drm *level);
 
-/* February's rooms get their doorways and contents, and city20 its wall
+/* The prototypes' rooms get their doorways and contents, and city20 its wall
  * (uncut_morlock_caves.c). The last three are the disc's rooms. 1, or 0. */
 int morlock_caves(Drm *mrlock1, Drm *mrlock7, Drm *mrlock8, Drm *city20, Drm *disc1, Drm *disc7, Drm *disc8);
 

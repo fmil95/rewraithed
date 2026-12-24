@@ -2,9 +2,10 @@
  * The prototypes' discs (CD images: .bin, .img, or a .cue naming one) in the
  * "proto" folder next to the executables. They have what the July build lacks.
  * The April 14, 1999 disc has the Spirit Glyph's cast and icon
- * (port/src/mod_files.c) and the way to the Oracle's Cave. The February 4, 1999
- * disc has the snow canyon and its two caves (port/src/uncut_routes.c). The
- * launcher only checks that they are there.
+ * (port/src/mod_files.c), the snow canyon and the way to the Oracle's Cave. The
+ * February 4, 1999 disc has the canyon's entrance and the Undercity's pipe. The
+ * February 16, 1999 disc has the two caves beside the canyon with their contents
+ * (port/src/uncut_routes.c). The launcher only checks that they are there.
  */
 #ifndef REWRAITHED_PROTO_DISC_H
 #define REWRAITHED_PROTO_DISC_H
@@ -21,12 +22,16 @@ long proto_hash_name(const char *path);
 typedef enum
 {
     PROTO_DISC_FEBRUARY,
+    PROTO_DISC_FEBRUARY_16,
     PROTO_DISC_APRIL,
     PROTO_DISC_COUNT
 } ProtoDisc;
 
 /* "April 14, 1999" */
 const char *proto_disc_name(ProtoDisc disc);
+
+/* the disc with the date "1999-04-14", or PROTO_DISC_COUNT */
+ProtoDisc proto_disc_by_date(const char *date);
 
 /* That disc in the proto folder or one of its folders. 1 and its image's path,
  * or 0 and what is wrong. Both buffers may be NULL. Files of its BIGFILE.DAT

@@ -209,7 +209,7 @@ static void small_room(Drm *d, const SmallRoom *r)
 
     if (r->snow)
     {
-        static const short crossed[] = { IF, OBJ(0), ATTR(ATTR_CROSSED), NUM(1), AND, ENDIF };
+        static const short crossed[] = { IF, OBJ(0), ATTR(ATTR_CROSSED), END, ENDIF };
         static const short snow[] = { DO, GAME, ATTR(ATTR_TIMER), 5, END, DONE };
         long ev = add_event(d, 1);
 

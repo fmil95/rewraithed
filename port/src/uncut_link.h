@@ -60,6 +60,25 @@ long signal_leaf(Drm *d);
 /* the leaf's box (low x, y, z, high x, y, z) and its sphere, in both realms */
 void put_bounds(Drm *d, long leaf, const int box[6]);
 
+/* Doorway `num` shows a part of the room `from` that is seen from this room or
+ * from the rooms beside it. The faces of that part, in front of the plane at
+ * `at` that looks to `look` (both in `from`), also go into this room, with their
+ * light. The game puts both rooms' faces at the same place, so nobody sees that
+ * there are two. `there` is the doorway on the other side. 1, or 0 for no such
+ * part. The images must be in the blocks, as move_images does it. Corners that
+ * move in the spectral realm (MorphDiffList) would not move here.
+ *
+ * They join the room's first terrain group. A save has a record of fixed size
+ * for the others (SAVE_UpdateLevelWithSave), so a room must not get a new one. */
+int copy_part(Drm *d, int num, Drm *from, int there, const short at[3], const short look[3]);
+
+/* The terrain group `id` of the room `from` also goes into the group of `d` with
+ * that number, which is empty or has another part of it. It has its light and its
+ * flags. `shift` is from its old place to the new one. Only the faces in front of
+ * the plane come along, as in copy_part, or all for a `look` of 0. 1, or 0 for no
+ * such part. */
+int take_group(Drm *d, Drm *from, int id, const short at[3], const short look[3], const int shift[3]);
+
 /* `n` groups with no faces, after the one at place `after` of the list */
 void add_empty_groups(Drm *d, int after, int n);
 
@@ -81,8 +100,8 @@ typedef struct
  * corner at `like`, and the light is that of the nearest corners. 1, or 0. */
 int add_wall(Drm *d, const Wall *wall, const short like[3], int id);
 
-/* The music that uncut_lost_music.c gives the area. The first file added is
- * the one served, so a room that a builder adds does not get it there. */
+/* The room plays this music. uncut_lost_music.c gives it to an area. But the game
+ * serves the first file added, so a room that a builder adds does not get it there. */
 void name_music(Drm *d, const char *music);
 
 /* --- a prototype's room in the place of the disc's --- */
@@ -104,7 +123,7 @@ typedef struct
     const char *const *object;  /* the object list */
     int objects;
     int shift[3];               /* from the disc's room to this one */
-    long firstId;               /* new UniqueIDs: for the markers, then for the room's own objects */
+    long firstId;               /* new UniqueIDs: for the room's own objects, then for the markers */
     int ids;                    /* how many the room needs */
 } Contents;
 
@@ -120,6 +139,23 @@ typedef struct
  * its own, so the game gives it no saved object (fixups.cmake). Empty groups
  * come after the group at place `after`. */
 long take_place(Drm *d, Drm *disc, const char *name, const Contents *c, int after, int more);
+
+/* The same for a room that keeps its own objects and scripts. The objects get the
+ * UniqueIDs from `firstId` on, so a save gives them nothing of the disc's. But a
+ * save has terrain groups by their places and event variables by the event's
+ * number, so those can be the disc's. The room loads the `objects` names of the
+ * list `object`. 1, or 0. */
+int keep_place(Drm *d, Drm *disc, const char *name, long firstId, const char *const *object, int objects, int after);
+
+/* The room `d` gets the light of the room `like` in both realms. That room is a
+ * later one of the same shape, at `shift` from this one. A corner that only `d`
+ * has changes as the nearest one of the others does. 1, or 0 for a room of
+ * another shape. */
+int take_light(Drm *d, Drm *like, const int shift[3]);
+
+/* The words of action 0 of the event `number` are those of the disc's room. The
+ * script has no objects. 1, or 0. */
+int take_script(Drm *d, Drm *disc, int number);
 
 /* --- textures ---
  *

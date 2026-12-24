@@ -56,8 +56,10 @@ function(game_regression name source modules)
         set_property(TARGET ${test_target} PROPERTY C_STANDARD 11)
         target_include_directories(${test_target} PRIVATE "$<TARGET_PROPERTY:${game_target},INCLUDE_DIRECTORIES>" "${PORT_DIR}/src")
         target_compile_definitions(${test_target} PRIVATE "$<TARGET_PROPERTY:${game_target},COMPILE_DEFINITIONS>")
+        # Ubuntu's gcc sets _FORTIFY_SOURCE. The checked functions of <unistd.h> get their names from __asm__, which
+        # port/prefix.h removes, so a test that includes this header does not link.
         target_compile_options(${test_target} PRIVATE "$<TARGET_PROPERTY:${game_target},COMPILE_OPTIONS>"
-            -UNDEBUG -ffunction-sections -fdata-sections)
+            -UNDEBUG -U_FORTIFY_SOURCE -ffunction-sections -fdata-sections)
         if(NOT arg_SOURCES MATCHES "startup")
             target_compile_options(${test_target} PRIVATE
                 -fsanitize=integer-divide-by-zero -fsanitize-undefined-trap-on-error)
@@ -101,6 +103,7 @@ if(TARGET rewraithed-jly14)
     game_regression(smokestack builders/smokestack.c "uncut_morlock_caves;${room_modules}" RETAIL)
     game_regression(oracle_route builders/oracle_route.c "uncut_morlock_caves;${room_modules}" RETAIL)
     game_regression(morlock_caves builders/morlock_caves.c "uncut_morlock_caves;${room_modules}" RETAIL)
+    game_regression(spirit_forge builders/spirit_forge.c "${room_modules}" RETAIL)
     game_regression(morlock_water builders/morlock_water.c
         "uncut_morlock_water;${room_modules};EVENT;LOAD3D;PIPE3D;RESOLVE;SAVEINFO;SPLINE" RETAIL PARTIAL)
     # undercity.c includes uncut_undercity_rooms.c
@@ -115,7 +118,7 @@ if(TARGET rewraithed-jly14)
 
     # all builders with the player's own files (REWRAITHED_TEST_FILES), or skipped
     game_regression(disc disc/disc.c
-        "uncut_forges;uncut_huba16;uncut_kain2;uncut_lair_retreat;uncut_lost_music;uncut_monster_clip;uncut_morlock_caves;uncut_morlock_water;uncut_oracle_route;uncut_routes;uncut_smokestack;uncut_spirit_cast;uncut_turel_scene;uncut_turel_water;uncut_undercity;uncut_undercity_rooms;${room_modules};proto_convert;proto_disc;LOAD3D;RESOLVE;STREAM;warpgate_hooks" RETAIL
+        "uncut_forges;uncut_huba16;uncut_kain2;uncut_lair_retreat;uncut_lost_music;uncut_monster_clip;uncut_morlock_caves;uncut_morlock_water;uncut_oracle_route;uncut_routes;uncut_smokestack;uncut_spirit_cast;uncut_spirit_forge;uncut_turel_scene;uncut_turel_water;uncut_undercity;uncut_undercity_rooms;${room_modules};proto_convert;proto_disc;LOAD3D;RESOLVE;STREAM;warpgate_hooks" RETAIL
         WRAP lost_levels_folder)
     set_tests_properties(disc_retail PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 60)
 
@@ -135,10 +138,13 @@ if(TARGET rewraithed-jly14)
     game_regression(spirit_glyph game/spirit_glyph.c
         "uncut_spirit;uncut_force;GLYPH;FX;COLLIDE;MONLIB;MONSTER;HUMAN;SOUL;ANIMG2;ANMG2ILF;MATH3D;STATE;POOLMMG2;aluka"
         WRAP _FX_BuildSplinters MON_MonsterGlow FX_DoInstanceTwoSegmentGlow)
+    game_regression(spirit_pickup game/spirit_pickup.c "uncut_spirit;RAZIEL;STATE" RETAIL HASM PARTIAL)
+    game_regression(forge_gifts game/forge_gifts.c "uncut_content" RETAIL PARTIAL)
     game_regression(possession game/possession.c "uncut_possession;uncut_force;EVENT;MATH3D;PHYSOBS" RETAIL PARTIAL)
     game_regression(daylight game/daylight.c
         "uncut_daylight;GAMELOOP;STREAM;MONLIB;RAZIEL;RAZLIB;SOUND;AADLIB;SAVEINFO;VM;warpgate_hooks" HASM PARTIAL)
     game_regression(warp_gates game/warp_gates.c "warpgate_hooks;STREAM")
+    game_regression(reaver game/reaver.c "REAVER;FX" HASM PARTIAL)
     game_regression(room_change game/room_change.c "load_hooks;GAMELOOP;STRMLOAD" WRAP SDL_GetTicks)
     game_regression(cutscene_skip game/cutscene_skip.c "cutscene_hooks")
     game_regression(debug_menu game/debug_menu.c "DEBUG" PARTIAL)

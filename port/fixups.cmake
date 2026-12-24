@@ -848,6 +848,11 @@ game_fixup(Game/FX.c
     FIND    "    glyphnum *= 4;\n\n    color_array = glyphtunedata->color_array;\n"
     REPLACE "    if (glyphnum == 8)\n    {\n        static long spirit_colors[4] = {0x2D852F, 0x2D852F, 0x3FE917, 0x3FE917};\n\n        glyphnum = 0;\n\n        color_array = spirit_colors;\n    }\n    else\n    {\n        glyphnum *= 4;\n\n        color_array = glyphtunedata->color_array;\n    }\n")
 
+# The pickup at the altar gives it (port_uncut_spirit_pickup).
+game_fixup(Game/RAZIEL/SENSES.c
+    FIND    "                    ability_bit = (collectibleProp->collectValue & 0xFF) << 17;\n"
+    REPLACE "                    {\n                        extern unsigned long port_uncut_spirit_pickup(Instance *instance, unsigned long ability);\n\n                        ability_bit = port_uncut_spirit_pickup(Ptr->instance, (collectibleProp->collectValue & 0xFF) << 17);\n                    }\n")
+
 # Raziel casts it with April's cast animation (port_uncut_spirit_cast), in
 # the material realm and out of water only, as the other glyphs.
 game_fixup(Game/RAZIEL/RAZIEL.c
@@ -1029,12 +1034,15 @@ game_fixup(Game/REAVER.c
     REPLACE "    if ((collideInfo->type0 == 1) && (collideInfo->type1 == 1) &&\n        (!(((PhysObData *)instance->extraData)->Mode & 0x10) || (target != ((PhysObData *)instance->extraData)->throwingInstance)))\n    {\n        switch (type)\n")
 
 # A save has an object by its place in the room's list. A room that -uncut
-# replaces can have another object there, or a marker. A marker has no file, and
-# the game waits for that file without end. So the place must still have the
-# object that was saved.
+# replaces can have that object at another place, or not at all. A marker at the
+# old place has no file, and the game waits for that file without end. So the game
+# looks for the object's UniqueID in the list.
+game_fixup(Game/INSTANCE.c
+    FIND    "    intro = &level->introList[savedIntro->introOffset];\n"
+    REPLACE "    for (intro = level->introList; (intro < &level->introList[level->numIntros]) && (intro->UniqueID != savedIntro->introUniqueID); intro++)\n    {\n    }\n\n")
 game_fixup(Game/INSTANCE.c
     FIND    "    if (INSTANCE_FindWithID(intro->UniqueID) == 0)\n"
-    REPLACE "    if (((unsigned short)savedIntro->introOffset < level->numIntros) && (intro->UniqueID == savedIntro->introUniqueID) &&\n        (INSTANCE_FindWithID(intro->UniqueID) == 0))\n")
+    REPLACE "    if ((intro < &level->introList[level->numIntros]) && (INSTANCE_FindWithID(intro->UniqueID) == 0))\n")
 
 # A room can be unloaded while its water moves (WATERMOVEZ, up to 8 seconds).
 # The game keeps it in the list of moving water, writes to the freed room and
@@ -1212,6 +1220,14 @@ game_fixup(Game/REAVER.c
 game_fixup(Game/REAVER.c
     FIND    "    if (((unsigned char)data->ReaverOn == 1) && (data->ReaverScale > 0))\n"
     REPLACE "    }\n    }\n\n    if (((unsigned char)data->ReaverOn == 1) && (data->ReaverScale > 0))\n")
+
+# ... and that step also sets the colours. A new reaver can be drawn before its
+# first step, and the high byte of an unset colour changes the quads of its
+# glow into other GPU commands (FX_SoulReaverBlade). One of them moved a part of
+# video memory over the room's textures after "Load game".
+game_fixup(Game/REAVER.c
+    FIND    "        data->ReaverDeg = 0;\n"
+    REPLACE "        data->ReaverDeg = 0;\n        data->ReaverBladeColor = 0;\n        data->ReaverBladeGlowColor = 0;\n        data->ReaverGlowColor = 0;\n")
 
 game_fixup(Game/FX.c
     FIND    "        FX_SoulReaverWinding(FX_reaver_instance, primPool, ot, wcTransform);\n        FX_SoulReaverBlade(FX_reaver_instance, ot);\n"

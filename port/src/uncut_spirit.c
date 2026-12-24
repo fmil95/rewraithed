@@ -2,16 +2,17 @@
  * -uncut: the Spirit Glyph of the April 14, 1999 prototype, between the
  * Sunlight and plane shift glyphs of the menu.
  *
- * Raziel knows it once he knows the other seven glyphs. It costs 12. Its
- * green ring starts 10752 units away and closes in on him. The first sweep
- * strikes each monster and human inside it. A victim flashes green, writhes
- * and screams, then falls at the first AGONY loop point, as in the February
- * 4, 1999 prototype. When the ring passes a victim, its soul flies to Raziel.
+ * Raziel gets it at the altar beyond the snow canyon (uncut_morlock_caves.c), as
+ * in the February 16, 1999 prototype. It costs 12. Its green ring starts 10752
+ * units away and closes in on him. The first sweep strikes each monster and human
+ * inside it. A victim flashes green, writhes and screams, then falls at the first
+ * AGONY loop point, as in the February 4, 1999 prototype. When the ring passes a
+ * victim, its soul flies to Raziel.
  *
- * Fixups call in from GLYPH.c (the menu and the ring) and RAZIEL.c (the
- * cast). MONMSG.c, MON_GeneralDeath and ALUKA_GeneralDeath (in water) call
- * in for the strike, the soul and the scream. SOUL_SoulSuck calls in for the
- * flight. MON_DeadEntry, MON_Dead and MON_GetSaveInfo call in for the corpse.
+ * Fixups call in from GLYPH.c (the menu and the ring), SENSES.c (the pickup)
+ * and RAZIEL.c (the cast). MONMSG.c, MON_GeneralDeath and ALUKA_GeneralDeath (in
+ * water) call in for the strike, the soul and the scream. SOUL_SoulSuck calls in
+ * for the flight. MON_DeadEntry, MON_Dead and MON_GetSaveInfo call in for the corpse.
  * Glyph numbers are July's. The Spirit Glyph is 8, and its cast and ring post
  * 0x80008.
  */
@@ -29,6 +30,7 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 extern GameTracker gameTrackerX;
 void GainHealth(int data);
@@ -36,10 +38,6 @@ void GainHealth(int data);
 int port_has_flag(const char *name);  /* pc_main.c */
 
 #define SPIRIT_GLYPH    8
-#define SPIRIT_ABILITY  (1 << (SPIRIT_GLYPH + 17))
-#define OTHER_GLYPHS    0x1FC0000   /* the bits of glyphs 1 to 7 */
-
-int port_cut_spirit_on(void);  /* uncut_content.c: the debug menu's switch */
 
 static int uncut = -1;
 
@@ -66,7 +64,7 @@ static int spirit_enabled(void)
     static int told;
     Instance *player = gameTrackerX.playerInstance;
 
-    if (!uncut_flag() || !port_cut_spirit_on() || player == NULL || player->object == NULL)
+    if (!uncut_flag() || player == NULL || player->object == NULL)
     {
         return 0;
     }
@@ -134,19 +132,16 @@ int port_uncut_glyph_turn(int glyph, int way)
     return port_uncut_slot_glyph((glyph_slot(glyph) + way + slots) % slots);
 }
 
-/* Known once glyphs 1 to 7 are, with the cheat codes' glyphs, as
- * _GlyphIsGlyphSet counts them. */
 long port_uncut_spirit_ability(void)
 {
-    extern unsigned long debugRazielFlags3;
+    return spirit_enabled() ? (INSTANCE_Query(gameTrackerX.playerInstance, queryRazielAbilities) & ABILITY_SPIRIT_GLYPH) : 0;
+}
 
-    if (!spirit_enabled() || ((INSTANCE_Query(gameTrackerX.playerInstance, queryRazielAbilities) | debugRazielFlags3) &
-                              OTHER_GLYPHS) != OTHER_GLYPHS)
-    {
-        return 0;
-    }
-
-    return SPIRIT_ABILITY;
+/* The prototype's pickup has the number of the first glyph. The game reads only 8
+ * bits of a number, which are too few for an eighth glyph. */
+unsigned long port_uncut_spirit_pickup(Instance *instance, unsigned long ability)
+{
+    return (port_has_flag("-uncut") && (strncmp(instance->object->name, "ispirit", 7) == 0)) ? ABILITY_SPIRIT_GLYPH : ability;
 }
 
 /* Material milliseconds from the ring trigger, the clock of monster timers.
