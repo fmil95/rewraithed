@@ -13,8 +13,6 @@ psycross_fixup(PsyX_main.cpp
 psycross_fixup(pad/PsyX_pad.cpp
     FIND "SDL_InitSubSystem(SDL_INIT_GAMECONTROLLER | SDL_INIT_HAPTIC)"
     REPLACE "SDL_InitSubSystem(SDL_INIT_GAMECONTROLLER)")
-# FX reads the first nine shorts of MATH3D's padded identity matrix.
-game_fixup(Game/FX.c FIND "short identityMatrix[3][3];" REPLACE "extern short identityMatrix[3][3];")
 # Match the types in PsyCross headers on the ILP32 ABI.
 psycross_fixup(psx/LIBGTE.C FIND "inline int fst_min(" REPLACE "static inline int fst_min(")
 psycross_fixup(psx/LIBGTE.C FIND "inline int fst_max(" REPLACE "static inline int fst_max(")
