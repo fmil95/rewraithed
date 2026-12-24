@@ -29,7 +29,7 @@
 
 enum
 {
-    MRLOCK2, MRLOCK3, LAIR9, MRLOCK1, MRLOCK7, MRLOCK8, HUBB3, DOOR, LAIR7, LAIR17, LAIR21, CITY20, MRLOCK4, MRLOCK5, MRLOCK10,
+    MRLOCK2, MRLOCK3, LAIR9, MRLOCK1, MRLOCK7, MRLOCK8, HUBB3, DOOR, LAIR7, LAIR17, LAIR21, CITY20, MRLOCK4, MRLOCK5, MRLOCK6, MRLOCK10,
     LAIR6, LAIR16, LAIR20, LAIR31, RETAIL2, RETAIL1, RETAIL7, RETAIL8, NIGHTA5, PICKUP, FILES
 };
 
@@ -233,6 +233,9 @@ static int fit_arch(Drm *d)
 #define M3              (1 << MRLOCK3)
 #define L9              (1 << LAIR9)
 #define M1              (1 << MRLOCK1)
+#define M4              (1 << MRLOCK4)
+#define M5              (1 << MRLOCK5)
+#define M6              (1 << MRLOCK6)
 #define M7              (1 << MRLOCK7)
 #define M8              (1 << MRLOCK8)
 #define H3              (1 << HUBB3)
@@ -254,7 +257,10 @@ static int fit_arch(Drm *d)
  * Some blocks do not have room for all images of the rooms beside them (`known`
  * in port/tests/disc/disc.c). mrlock3's has those of the canyon that show in more
  * than one of 4,000 sight lines. The bowls are too high to be seen from there. The
- * places of the objects that draw from a room's block (dndoor, trifrca) stay. */
+ * places of the objects that draw from a room's block (dndoor, trifrca) stay.
+ *
+ * mrlock6's block has Turel's pictures too (morboss), at the places of mrlock5's.
+ * It has room for two of these: the ones that show the most from the arena. */
 static const ImageMove moves[] =
 {
     { 0, 0, 64, 64, 0, 192, 247, 208, 192, 80, 224, 0, M1 | M7 },
@@ -454,7 +460,9 @@ static const ImageMove moves[] =
     { 320, 0, 96, 96, 0, 0, 205, 152, 97, 64, 11, M7 | M8, M7 },
     { 496, 0, 64, 64, 0, 416, 198, 160, 126, 320, 67, M1 | M2 | M3, R2, 63 },
     { 384, 192, 64, 64, 0, 416, 199, 128, 126, 320, 68, M1 | M2 | M3, R2, 63 },
-    { 304, 192, 64, 64, 0, 432, 239, 128, 63, 320, 69, M1 | M2, R2, 63 }
+    { 304, 192, 64, 64, 0, 432, 239, 128, 63, 320, 69, M1 | M2, R2, 63 },
+    { 448, 0, 64, 63, 0, 448, 255, 32, 189, 192, 49, M4 | M5 | M6, M5 },
+    { 256, 0, 64, 63, 0, 256, 255, 496, 190, 192, 50, M4 | M5 | M6, M5 }
 };
 
 /* Images that stay at their places, which are free in the blocks of more rooms */
@@ -555,8 +563,9 @@ const Route smokestack_route =
         { "lair21", NULL, NULL, NEW_LEVEL | NEW_BLOCK, "ml" },
         { "city20", NULL, NULL, NEW_LEVEL },
         { "mrlock4", NULL, NULL, NEW_LEVEL | NEW_BLOCK | NEW_SOUNDS, "ml" },
-        { "mrlock5", NULL, NULL, NEW_BLOCK },       /* it shows mrlock4 */
-        { "mrlock10", NULL, NULL, NEW_BLOCK },      /* and it */
+        { "mrlock5", NULL, NULL, NEW_LEVEL | NEW_BLOCK, "ml" },
+        { "mrlock6", NULL, NULL, NEW_BLOCK },       /* it shows mrlock5 */
+        { "mrlock10", NULL, NULL, NEW_BLOCK },      /* it shows mrlock4 */
         { "lair6", NULL, NULL, NEW_BLOCK },         /* these show the rooms beside them */
         { "lair16", NULL, NULL, NEW_BLOCK },
         { "lair20", NULL, NULL, NEW_BLOCK },

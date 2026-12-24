@@ -1,5 +1,5 @@
 /* uncut_turel_scene.c: the level files of Turel's fight. The test makes small
- * levels in the layout of the Lost Levels' four units and of the disc's
+ * levels in the layout of the Lost Levels' three units and of the disc's
  * nighta4, and the objects of Turel and a Turelim. It also makes small sound
  * files. They hold only the intros, objects, statements and sounds that the
  * builder looks for. Event 6 of mrlock6 and event -1 of nighta4 are scenes of
@@ -19,21 +19,21 @@
 
 /* --- level images --- */
 
-/* the game loads the first four. The others are only files of the builder. The last two are Turel's object and the Turelim's */
-enum { ARENA_INDEX, BELOW_INDEX, WAY_IN_INDEX, WAY_OUT_INDEX, UNIT_COUNT, DUMAH_INDEX = UNIT_COUNT, ROCK_INDEX, RUSH_INDEX, OBJECT_INDEX, TURELIM_INDEX, IMAGE_COUNT };
+/* the game loads the first three. The others are only files of the builder. The last two are Turel's object and the Turelim's */
+enum { ARENA_INDEX, BELOW_INDEX, WAY_OUT_INDEX, UNIT_COUNT, DUMAH_INDEX = UNIT_COUNT, ROCK_INDEX, RUSH_INDEX, OBJECT_INDEX, TURELIM_INDEX, IMAGE_COUNT };
 
-/* the files the builder reads: the first nine are the images of the same index */
+/* the files the builder reads: the first eight are the images of the same index */
 enum
 {
     TURELIM_SNF_FILE = IMAGE_COUNT, TURELIM_SMF_FILE, DUMAH_SNF_FILE, DUMAH_SMF_FILE, ROCK_SNF_FILE, ROCK_SMF_FILE,
     RUSH_SNF_FILE, RUSH_SMF_FILE, FILE_COUNT, SNF_FILE = TURELIM_SNF_FILE
 };
 
-/* the files it makes: the four units, Turel's object, his bank, mrlock6's bank */
+/* the files it makes: the three units, Turel's object, his bank, mrlock6's bank */
 enum { OBJECT_OUT = UNIT_COUNT, TUREL_SNF_OUT, TUREL_SMF_OUT, ARENA_SNF_OUT, ARENA_SMF_OUT, OUT_COUNT };
 
 static Image images[IMAGE_COUNT];
-static const char *const unit_name[IMAGE_COUNT] = { "mrlock6", "mrlock13", "mrlock5", "mrlock11", "nighta4", "skinnr1", "nighta5", "morboss", "morlock" };
+static const char *const unit_name[IMAGE_COUNT] = { "mrlock6", "mrlock13", "mrlock11", "nighta4", "skinnr1", "nighta5", "morboss", "morlock" };
 static int missing_file = -1;
 static int cut_file = -1;       /* a unit that the reader gives with no pointer table */
 
@@ -322,17 +322,14 @@ static void make_arena(int lack)
     finish(im);
 }
 
-/* mrlock13 has Turel. The two other units have nothing the builder reads. */
+/* mrlock13 has Turel. The builder reads nothing of the other unit. */
 static void make_others(void)
 {
     level(&images[BELOW_INDEX], unit_name[BELOW_INDEX], 1);
     intro(&images[BELOW_INDEX], "Morboss", 0, TUREL_ID, 0, 0, 0);
     finish(&images[BELOW_INDEX]);
-    for (int u = WAY_IN_INDEX; u <= WAY_OUT_INDEX; u++)
-    {
-        level(&images[u], unit_name[u], 1);
-        finish(&images[u]);
-    }
+    level(&images[WAY_OUT_INDEX], unit_name[WAY_OUT_INDEX], 1);
+    finish(&images[WAY_OUT_INDEX]);
 }
 
 /* an object with `clips` animations, and with the combat data of a monster
@@ -586,13 +583,13 @@ static void make_images(void)
 
 static const char *const read_paths[FILE_COUNT] =
 {
-    UNCUT_TUREL_MRLOCK6, UNCUT_TUREL_MRLOCK13, UNCUT_TUREL_MRLOCK5, UNCUT_TUREL_MRLOCK11, UNCUT_TUREL_NIGHTA4,
+    UNCUT_TUREL_MRLOCK6, UNCUT_TUREL_MRLOCK13, UNCUT_TUREL_MRLOCK11, UNCUT_TUREL_NIGHTA4,
     UNCUT_TUREL_SKINNR1, UNCUT_TUREL_NIGHTA5, UNCUT_TUREL_MORBOSS, UNCUT_TUREL_TURELIM, UNCUT_TUREL_TURELIM_SNF, UNCUT_TUREL_TURELIM_SMF,
     UNCUT_TUREL_NIGHTA4_SNF, UNCUT_TUREL_NIGHTA4_SMF, UNCUT_TUREL_SKINNR1_SNF, UNCUT_TUREL_SKINNR1_SMF, UNCUT_TUREL_NIGHTA5_SNF, UNCUT_TUREL_NIGHTA5_SMF
 };
 static const char *const made_paths[OUT_COUNT] =
 {
-    UNCUT_TUREL_MRLOCK6, UNCUT_TUREL_MRLOCK13, UNCUT_TUREL_MRLOCK5, UNCUT_TUREL_MRLOCK11, UNCUT_TUREL_MORBOSS,
+    UNCUT_TUREL_MRLOCK6, UNCUT_TUREL_MRLOCK13, UNCUT_TUREL_MRLOCK11, UNCUT_TUREL_MORBOSS,
     UNCUT_TUREL_SNF, UNCUT_TUREL_SMF, UNCUT_TUREL_MRLOCK6_SNF, UNCUT_TUREL_MRLOCK6_SMF
 };
 
@@ -670,7 +667,7 @@ static int voice_length(int number)
     return (number == 430) ? 493 : 170;
 }
 
-/* The four units, loaded. Raziel is in mrlock6, and Turel is an instance of mrlock13. */
+/* The three units, loaded. Raziel is in mrlock6, and Turel is an instance of mrlock13. */
 static void start_game(void)
 {
     static const Prop prop[INSTANCES] =
@@ -739,16 +736,16 @@ static void break_pillars(int mask)
 #define REFUSAL "the scripts of mrlock6 or the scene's sounds and souls on the disc aren't as expected"
 #define OBJECT_REFUSAL "the clips or the combat data of morboss or morlock aren't as expected"
 
-/* The nine files. Each unit names the Turelim music, and its other data
+/* The eight files. Each unit names the Turelim music, and its other data
  * loads as before. Turel's bank is the Turelim's. */
 static void check_build(void)
 {
     char report[256];
 
-    scenario = "the nine files";
+    scenario = "the eight files";
     make_images();
     CHECK(build(report, sizeof(report)) == 1 && added == OUT_COUNT);
-    CHECK(strcmp(report, "the Turelim music in mrlock6, mrlock13, mrlock5 and mrlock11, the fight's music after his scene, "
+    CHECK(strcmp(report, "the Turelim music in mrlock6, mrlock13 and mrlock11, the fight's music after his scene, "
                          "the Turelim's sounds for Turel, his ways through mrlock6, the fight's end in mrlock6 with its water and sounds") == 0);
     for (int i = 0; i < 2; i++)
     {

@@ -22,6 +22,8 @@
  *    doorway. So the pipe's two ends are also in the rooms that show them: the
  *    elbow in the cistern, and the stretch behind the mouth in undrct1. The
  *    doorway between the pipe and undrct1 is behind that mouth.
+ *  - Raziel can leave undrct15 for undrct1, high over the water. That is the way
+ *    down to undrct12 and its lever.
  *  - The Undercity's own rooms get their repairs in uncut_undercity_rooms.c.
  *
  * Called from uncut_routes.c.
@@ -405,14 +407,6 @@ static int open_wall(Drm *d)
 
 /* --- the pipe's roof --- */
 
-static void swap16(Drm *d, long a, long b)
-{
-    int v = g16(d, a);
-
-    p16(d, a, g16(d, b));
-    p16(d, b, v);
-}
-
 /* The pipe has a face for each of its two sides. This triangle of city16 has
  * only the outer one, which leaves a gap in the roof. It turns, with its
  * normals and its texture entry, which no other face has. 1, or 0 for another
@@ -420,8 +414,8 @@ static void swap16(Drm *d, long a, long b)
 static int turn_roof(Drm *d)
 {
     static const short corner[3][3] = { { 7943, 374, -12979 }, { 7895, -75, -12792 }, { 8432, -116, -12792 } };
-    long i, morph = ptr(d, T(d) + T_MORPHNORMALS);
-    int k;
+    long i;
+    int k, corners;
 
     for (i = 0; (i < g32(d, T(d) + T_NUMFACES)) && !d->bad; i++)
     {
@@ -434,14 +428,10 @@ static int turn_roof(Drm *d)
         if (k == 3)
         {
             entry = ptr(d, T(d) + T_TEXSTART) + (g16(d, face + 10) & 0xFFFF);
-            swap16(d, face + 2, face + 4);
-            swap16(d, entry + 4, entry + 8);
-            p16(d, face + 8, -g16(d, face + 8));
-
-            if (morph != 0)
-            {
-                p16(d, morph + i * 2, -g16(d, morph + i * 2));
-            }
+            turn_face(d, face);
+            corners = g16(d, entry + 4);
+            p16(d, entry + 4, g16(d, entry + 8));
+            p16(d, entry + 8, corners);
 
             return !d->bad;
         }
@@ -572,6 +562,13 @@ static const char *change_rooms(Drm *level, LinkRoom *room, Bank *sounds)
     if (!turn_portal(&level[CITY12], 1) || !turn_portal(&level[CITY12], 98) || !turn_portal(&level[CITY16], 97))
     {
         return "the pipe's portals are not as expected";
+    }
+
+    /* The two halves of this doorway let him pass only into undrct15. Out of it, the
+     * game had him still there: it did not load the rooms below, or draw him. */
+    if (!turn_doorway(&level[UNDRCT15], 3) || !turn_doorway(&level[UNDRCT15], 4))
+    {
+        return "undrct15's doorway to undrct1 is not as expected";
     }
 
     /* February's rooms have other unit IDs */

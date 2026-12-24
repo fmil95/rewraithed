@@ -16,10 +16,12 @@
 #include "native/uncut_map_files.h"
 #include "uncut_forges.h"
 #include "uncut_huba16.h"
+#include "uncut_ids.h"
 #include "uncut_kain2.h"
 #include "uncut_lair_retreat.h"
 #include "uncut_lost_music.h"
 #include "uncut_monster_clip.h"
+#include "uncut_ramp_clips.h"
 #include "uncut_reaver_icons.h"
 #include "uncut_routes.h"
 #include "uncut_spirit_cast.h"
@@ -173,8 +175,6 @@ static void add_mod_file(const char *game_path, const char *disk_path, void *ctx
 static void add_mod_data(const char *game_path, const unsigned char *bytes, long size, const char *from)
 {
     ModFile *m;
-    unsigned long sum;
-    long i;
 
     if (mod_count >= MAX_MOD_FILES)
     {
@@ -199,19 +199,13 @@ static void add_mod_data(const char *game_path, const unsigned char *bytes, long
 
     memcpy(m->data, bytes, (size_t)size);
 
-    for (sum = 0, i = 0; i < m->length; i += 4)
-    {
-        sum += (unsigned long)m->data[i] | ((unsigned long)m->data[i + 1] << 8) |
-               ((unsigned long)m->data[i + 2] << 16) | ((unsigned long)m->data[i + 3] << 24);
-    }
-
     m->first_lba = mod_next_lba;
     mod_next_lba += m->sectors;
 
     m->entry.fileHash = LOAD_HashName(m->path);
     m->entry.fileLen = m->length;
-    m->entry.checkSumFull = (long)sum;
-    /* filePos is relative to BIGFILE.DAT, set once its position is known */
+    /* filePos is relative to BIGFILE.DAT, set once its position is known. The checksum
+     * too, as add_uncut_ids changes some files. */
 
     printf("[rewraithed] mods: %s replaces %s (%ld bytes)\n", from, m->path, size);
 
@@ -1162,12 +1156,12 @@ static void add_uncut_turel(void)
     printf("[rewraithed] -uncut: Turel's fight, %s\n", report);
 }
 
-/* -uncut: three objects of the disc get something from the April disc. They are the
+/* -uncut: objects of the disc get something from the April disc. They are the
  * Spirit Glyph's cast (uncut_spirit_cast.c), the arms of a possessed Turelim at a
- * lever (uncut_monster_clip.c) and the pictures of the Reavers
- * (uncut_reaver_icons.c). An object in the mods folder comes first. Without the
- * cast, the Spirit Glyph is off (uncut_spirit.c). Without the arms, he works a lever
- * as he stands. */
+ * lever (uncut_monster_clip.c), the pictures of the Reavers (uncut_reaver_icons.c)
+ * and a block's way over a ramp (uncut_ramp_clips.c). An object in the mods folder
+ * comes first. Without the cast, the Spirit Glyph is off (uncut_spirit.c). Without
+ * the arms, he works a lever as he stands. */
 static unsigned char *april_read(void *ctx, const char *path, long *size)
 {
     return proto_disc_read((const char *)ctx, path, size);
@@ -1190,7 +1184,8 @@ static void add_uncut_april_clips(void)
     {
         { UNCUT_RAZIEL_DRM, uncut_spirit_cast_anim, "the Spirit Glyph's cast, ", "the Spirit Glyph is off: " },
         { UNCUT_MORLOCK_DRM, uncut_monster_clip, "", "" },
-        { UNCUT_SREAVR_DRM, uncut_reaver_icons, "", "" }
+        { UNCUT_SREAVR_DRM, uncut_reaver_icons, "", "" },
+        { UNCUT_PATHS_DRM, uncut_ramp_clips, "", "ramps stop the blocks: " }
     };
     char image[600];
     char report[700];
@@ -1401,6 +1396,32 @@ static void add_uncut_undercity(void)
     }
 }
 
+/* -uncut: the uncut rooms' objects get UniqueIDs of their own (uncut_ids.c), also in
+ * the mods folders of the Lost Levels and of a prototype. The player's own mods come
+ * later and stay as they are. */
+static void add_uncut_ids(void)
+{
+    int i, changed, any = 0;
+
+    for (i = 0; port_has_flag("-uncut") && (i < mod_count); i++)
+    {
+        ModFile *m = &mod_files[i];
+
+        changed = (m->data != NULL) ? uncut_new_ids(m->path, m->data, m->length) : 0;
+        any |= (changed > 0);
+
+        if (changed < 0)
+        {
+            printf("[rewraithed] -uncut: %s is damaged and keeps its UniqueIDs\n", m->path);
+        }
+    }
+
+    if (any)
+    {
+        printf("[rewraithed] -uncut: the uncut rooms' objects have a UniqueID of their own\n");
+    }
+}
+
 /* -uncut's rooms go to files for the level viewer (native/uncut_map_files.c). Before
  * the mods, which are not a part of it. Not with earlier areas, as the Fire Forge. */
 static void write_uncut_map_files(void)
@@ -1485,6 +1506,7 @@ void LOAD_InitCdLoader(char *bigFileName, char *voiceFileName)
         add_uncut_lost_files();
         add_earlier_areas();
         add_uncut_lost_units();
+        add_uncut_ids();
         write_uncut_map_files();
         add_mod_folders();
         port_scan_mods_folder(add_mod_file, NULL);
@@ -1493,7 +1515,17 @@ void LOAD_InitCdLoader(char *bigFileName, char *voiceFileName)
 
         for (i = 0; i < mod_count; i++)
         {
-            mod_files[i].entry.filePos = (mod_files[i].first_lba - bigfile_base_lba) * SECTOR_DATA;
+            ModFile *m = &mod_files[i];
+            unsigned long sum = (unsigned long)m->entry.checkSumFull;   /* 0, or that of a file on the disk */
+            long k;
+
+            for (k = 0; (m->data != NULL) && (k < m->length); k += 4)
+            {
+                sum += (unsigned long)get32(m->data + k);
+            }
+
+            m->entry.checkSumFull = (long)sum;
+            m->entry.filePos = (m->first_lba - bigfile_base_lba) * SECTOR_DATA;
         }
 
         build_unit_directories();

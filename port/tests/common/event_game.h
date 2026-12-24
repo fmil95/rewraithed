@@ -589,6 +589,12 @@ long port_uncut_forge_voice(long number)
     return number;
 }
 
+/* the builders' scenes are played with -uncut */
+__attribute((weak)) int port_has_flag(const char *name)
+{
+    return strcmp(name, "-uncut") == 0;
+}
+
 /* Not reached by these scripts. The function of a module that a test links takes the place of its stub.
  * (prefix.h removes the other spelling of the attribute.) */
 #define UNUSED(signature) __attribute((weak)) signature { CHECK(!"called"); }

@@ -879,6 +879,11 @@ void SOUND_SetInstanceSoundVolume(SoundInstance *soundInstance, long volumeChang
     say("sound %d volume %ld %ld", sound_number(soundInstance), volumeChangeAmt, timeInFrames);
 }
 
+int port_has_flag(const char *name)
+{
+    return strcmp(name, "-uncut") == 0;
+}
+
 void port_daylight_restore(void)
 {
 }

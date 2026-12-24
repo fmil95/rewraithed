@@ -404,9 +404,16 @@ void set_script(Drm *d, long ev, long field, int action, const short *w, int wor
     add_reloc(d, list + action * 4);
 }
 
-int renumber_intros(Drm *d, long first)
+int renumber_intro(Drm *d, long from, long to)
 {
-    long intros = ptr(d, T(d) + 0x0C), n = g32(d, T(d) + 0x08), events = ptr(d, L_EVENTS), i, k;
+    long it = intro_of(d, from), events = ptr(d, L_EVENTS), i, k;
+
+    if ((from == 0) || (it == 0))
+    {
+        return 0;
+    }
+
+    p32(d, it + 0x14, to);
 
     for (i = 0; (events != 0) && (i < g32(d, events)) && !d->bad; i++)
     {
@@ -414,11 +421,11 @@ int renumber_intros(Drm *d, long first)
 
         for (k = 0; k < g16(d, ev + 2); k++)
         {
-            long ob = ptr(d, ptr(d, ev + E_OBJECTS) + k * 4), it = (g16(d, ob) == EVENT_ID_INSTANCE) ? intro_of(d, g32(d, ob + O_ID)) : 0;
+            long ob = ptr(d, ptr(d, ev + E_OBJECTS) + k * 4);
 
-            if (it != 0)
+            if ((g16(d, ob) == EVENT_ID_INSTANCE) && (g32(d, ob + O_ID) == from))
             {
-                p32(d, ob + O_ID, first + (it - intros) / INTRO_SIZE);
+                p32(d, ob + O_ID, to);
             }
         }
     }
@@ -426,17 +433,27 @@ int renumber_intros(Drm *d, long first)
     /* a door that is a terrain group knows the object that moves it */
     for (i = 0; (i < g32(d, T(d) + T_NUMTREES)) && !d->bad; i++)
     {
-        long mover = ptr(d, T(d) + T_TREES) + i * TREE_SIZE + 0x1C, it = (g32(d, mover) != 0) ? intro_of(d, g32(d, mover)) : 0;
+        long mover = ptr(d, T(d) + T_TREES) + i * TREE_SIZE + 0x1C;
 
-        if (it != 0)
+        if (g32(d, mover) == from)
         {
-            p32(d, mover, first + (it - intros) / INTRO_SIZE);
+            p32(d, mover, to);
         }
     }
 
-    for (i = 0; i < n; i++)
+    return !d->bad;
+}
+
+int renumber_intros(Drm *d, long first)
+{
+    long intros = ptr(d, T(d) + 0x0C), i;
+
+    for (i = 0; i < g32(d, T(d) + 0x08); i++)
     {
-        p32(d, intros + i * INTRO_SIZE + 0x14, first + i);
+        if (!renumber_intro(d, g32(d, intros + i * INTRO_SIZE + 0x14), first + i))
+        {
+            return 0;
+        }
     }
 
     return (intros != 0) && !d->bad;

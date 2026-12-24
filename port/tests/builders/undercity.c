@@ -83,6 +83,7 @@ static const Room shape[UNDERCITY_FILES] =
     [CITY12] = { AS_FEBRUARY, { { 1, "city11,2", { -660, 2342, -7144 }, { -660, 3700, -5786 } }, { 98, "city16,97", { 2686, 2086, -10878 }, { 2686, 3611, -9147 } } } },
     [CITY16] = { AS_FEBRUARY, { { 97, "city12,98", { 2686, 2086, -10878 }, { 2686, 3611, -9147 } }, { 2, "undrct1,90", { 10880, -1396, -14072 }, { 10880, 1163, -12792 } } } },
     [UNDRCT1] = { AS_JULY, { { 1, "undrct2,1", { 12160, 6390, -12447 }, { 12160, 7670, -10527 }, 1 } }, { { 320, 0, 64, 64, 0, 304, 110, 1 << UNDRCT1 | 1 << CITY12 | 1 << CITY16 }, { 272, 64, 64, 64, 0, 320, 110, 1 << UNDRCT1 | 1 << CITY12 | 1 << CITY16 } } },
+    [UNDRCT15] = { AS_JULY, { { 3, "undrct1,8", { 0, 900, 0 }, { 300, 900, 400 } }, { 4, "undrct1,9", { 300, 900, 0 }, { 600, 900, 400 } } } },
     [UNDRCT24] = { AS_JULY, { { 20, "undrct25,21", { 0, 0, 0 }, { 300, 0, 400 } }, { 10, "undrct17,11", { 3910, -640, 3200 }, { 5190, -640, 5120 } } },
       { { 352, 0, 64, 64, 0, 448, 110, 1 << UNDRCT24 }, { 368, 0, 64, 64, 0, 464, 110, 1 << UNDRCT24 } } },
     [UNDRCT25] = { AS_JULY, { { 21, "undrct24,20", { 0, 0, 0 }, { 300, 0, 400 } }, { 22, "city9,23", { 0, 2203, 0 }, { 1280, 2203, 1271 } } },
@@ -386,7 +387,7 @@ static void make_room(int room)
     p32(d, TERRAIN(T_NUMNORMALS), 3);
 
     /* the spectral realm's normals and colours, which follow the faces and the vertices */
-    if ((room == UNDRCT1) || (room == CITY12) || (room == CITY16))
+    if ((room == UNDRCT1) || (room == UNDRCT15) || (room == CITY12) || (room == CITY16))
     {
         point_at(d, TERRAIN(T_MORPHNORMALS), append(d, faces * 2));
         point_at(d, TERRAIN(T_MORPHCOLOR), append(d, corners * 2));
@@ -899,6 +900,8 @@ static void check_doorways(void)
 {
     static const Door arch = { 23, "undrct25,22", { 7694, -2561, -642 }, { 8974, -2561, 629 } };
     Level *level = load_built(CITY9);
+    MultiSignal *list[4];
+    int i;
 
     scenario = "the arch";
     CHECK(*(long *)level->terrain->StreamUnits == 3);
@@ -925,6 +928,23 @@ static void check_doorways(void)
     CHECK(*(long *)level->terrain->StreamUnits == 2);
     check_doorway(level, 0, &shape[UNDRCT1].door[0], &shape[UNDRCT1].door[0], 0);
     check_linked(level, 1, &ring[0], &ring[0], 0);
+
+    scenario = "out of undrct15 to undrct1";
+    level = load_built(UNDRCT15);
+
+    for (i = 0; i < 2; i++)
+    {
+        Door out = shape[UNDRCT15].door[i];
+
+        out.back = 1;
+        check_doorway(level, i, &out, &out, 0);
+        CHECK(cross(level, &out, 0, list) == 0);
+    }
+
+    for (i = 0; i < 4; i++)
+    {
+        CHECK(level->terrain->morphNormalIdx[1 + i] == -1001);
+    }
 }
 
 /* where the level's four fogs start and end */
@@ -1554,6 +1574,93 @@ static void check_moving_water(void)
     CHECK((other->level->waterZLevel == -848) && (other->level->terrain->BSPTreeArray[1].localOffset.z == 46));
 }
 
+static int uncut = 1;
+
+int port_has_flag(const char *name)
+{
+    return uncut && (strcmp(name, "-uncut") == 0);
+}
+
+/* Terrain groups that move, as undrct1's five and undrct22's two do in one frame.
+ * Each goes up to 640, and `back` frames later it goes down again, in `down`
+ * frames. A script counts each move as done. */
+static void check_moves(void)
+{
+    static const struct
+    {
+        const char *name;
+        int uncut, groups, back, down, first, last;     /* where the first group and the last one end */
+    } row[] =
+    {
+        { "eight groups in one frame", 1, 8, 0, 0, 640, 640 },
+        { "water that turns round when all of it moves", 1, 8, 10, 100, 0, 0 },
+        { "water that comes down faster than it went up", 1, 1, 10, 20, 0, 0 },
+        { "water at its end turns round", 1, 8, 150, 100, 0, 0 },
+        { "without -uncut: a sixth group", 0, 6, 0, 0, 640, 0 },
+        { "without -uncut: water that comes down faster", 0, 1, 10, 20, 640, 640 }
+    };
+    int i, k, frame;
+
+    for (i = 0; i < COUNT(row); i++)
+    {
+        BSPTree tree[8] = { { 0 } };
+        Terrain terrain = { .BSPTreeArray = tree };
+        Level level = { .terrain = &terrain, .waterZLevel = -854 };
+        StreamUnit room = { .level = &level };
+
+        scenario = row[i].name;
+        uncut = row[i].uncut;
+        EVENT_Init();
+        gameTrackerX.timeMult = 4096;
+
+        for (frame = 0; frame < 400; frame++)
+        {
+            for (k = 0; (k < row[i].groups) && ((frame == 0) || ((frame == row[i].back) && (row[i].down > 0))); k++)
+            {
+                TGroupObject move = { .attribute = (k == 0) ? ATTR_WATERMOVEZ : ATTR_MOVEZ, .arg = { frame ? 0 : 640, frame ? row[i].down : 100 } };
+
+                move.streamUnit = &room;
+                move.bspTree = &tree[k];
+                EVENT_DoTGroupAction(&move, NULL);
+            }
+
+            EVENT_ProcessMovingWater();
+        }
+
+        CHECK((tree[0].localOffset.z == row[i].first) && (level.waterZLevel == -854 + row[i].first));
+        CHECK(tree[row[i].groups - 1].localOffset.z == row[i].last);
+    }
+
+    uncut = 1;
+}
+
+/* a new game while water moves: nothing writes to the old room */
+static void check_new_game(void)
+{
+    BSPTree tree[2] = { { 0 } };
+    Level level = { 0 };
+    StreamUnit room = { .level = &level };
+    TGroupObject move = { .attribute = ATTR_MOVEZ, .streamUnit = &room, .arg = { 640, 100 } };
+    int k;
+
+    scenario = "a new game while water moves";
+    EVENT_Init();
+
+    for (k = 0; k < 2; k++)
+    {
+        move.bspTree = &tree[k];
+        EVENT_DoTGroupAction(&move, NULL);
+
+        if (k == 0)
+        {
+            EVENT_Init();
+        }
+    }
+
+    EVENT_ProcessMovingWater();
+    CHECK((tree[0].localOffset.z == 0) && (tree[1].localOffset.z == 6));
+}
+
 static void check_scenes(Level *level)
 {
     EventInstanceObject **object = (EventInstanceObject **)level->PuzzleInstances->eventInstances[1]->instanceList;
@@ -1804,6 +1911,8 @@ int main(void)
         { "another portal 1 in city12", other_portal, CITY12, 0, "the pipe's portals are not as expected" },
         { "another portal 98 in city12", other_portal, CITY12, 1, "the pipe's portals are not as expected" },
         { "another portal 97 in city16", other_portal, CITY16, 0, "the pipe's portals are not as expected" },
+        { "another trigger 3 in undrct15", other_signal, UNDRCT15, 0, "undrct15's doorway to undrct1 is not as expected" },
+        { "another portal 4 in undrct15", other_portal, UNDRCT15, 1, "undrct15's doorway to undrct1 is not as expected" },
         { "another place of the elbow", other_vertex, CITY12, DOORS * 4 + FLOOR + 1, "the pipe's ends are not as expected" },
         { "another trigger 1 in city12", other_signal, CITY12, 0, "the pipe's doorways are not as expected" },
         { "another trigger 98 in city12", other_signal, CITY12, 1, "the pipe's doorways are not as expected" },
@@ -1845,6 +1954,8 @@ int main(void)
     check_switches();
     check_lower_water();
     check_moving_water();
+    check_moves();
+    check_new_game();
     check_save();
     check_citizens();
     check_saved_objects();

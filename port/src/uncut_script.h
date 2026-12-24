@@ -188,8 +188,12 @@ int add_pieces(Drm *d, long ev, const short *w, int n, const Piece *piece, int p
 /* the intro with the UniqueID `id`, or 0 */
 long intro_of(Drm *d, long id);
 
-/* The unit's intros take the UniqueIDs from `first` on, also in its scripts and
- * its terrain groups. 1, or 0 for a unit with no intros. */
+/* The intro with the UniqueID `from` has `to` now, also in the unit's scripts and
+ * its terrain groups. 1, or 0 for a unit without it. */
+int renumber_intro(Drm *d, long from, long to);
+
+/* The same for all intros of the unit, from `first` on. No intro has one of the new
+ * IDs before. 1, or 0 for a unit with no intros, or with one that has no ID. */
 int renumber_intros(Drm *d, long first);
 
 /* the intro `name` with number `num`, or 0 */

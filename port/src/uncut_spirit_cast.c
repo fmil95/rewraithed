@@ -26,7 +26,6 @@
 #define MAX_EVENTS      128
 
 #define MODEL_LIST      0x0C    /* Object */
-#define ANIM_LIST       0x10
 #define NUM_SEGMENTS    0x18    /* Model */
 #define KEYLIST_DATA    0x14    /* G2AnimKeylist */
 #define MAX_SECTIONS    16
@@ -251,6 +250,29 @@ static int build_events(const Drm *april, long at, int s0, FxEvent *events, unsi
     }
 
     return count;
+}
+
+int change_object(UncutReadFile readMain, UncutReadFile readApril, UncutAddFile add, void *ctx, const char *path,
+                  int (*change)(Drm *d, Drm *april), const char *made, const char *why, char *report, size_t reportSize)
+{
+    long mainSize = 0, aprilSize = 0, size;
+    unsigned char *mainFile = readMain(ctx, path, &mainSize), *aprilFile = readApril(ctx, path, &aprilSize), *out = NULL;
+    Drm d = { 0 }, april = { 0 };
+
+    if (drm_load(&d, mainFile, mainSize) && drm_load(&april, aprilFile, aprilSize) && change(&d, &april) &&
+        ((out = drm_save(&d, &size)) != NULL))
+    {
+        add(ctx, path, out, size);
+    }
+
+    snprintf(report, reportSize, "%s", (out != NULL) ? made : why);
+    free(out);
+    drm_free(&d);
+    drm_free(&april);
+    free(mainFile);
+    free(aprilFile);
+
+    return out != NULL;
 }
 
 int uncut_spirit_cast_anim(UncutReadFile readMain, UncutReadFile readApril, UncutAddFile add, void *ctx,

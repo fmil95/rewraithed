@@ -8,10 +8,9 @@
 
 #include "uncut_image.h"    /* UncutReadFile, UncutAddFile */
 
-/* the arena, the room below it and the two ways in and out */
+/* The arena, the room below it and the way out. uncut_smokestack.c has the way in (mrlock5). */
 #define UNCUT_TUREL_MRLOCK6     "\\kain2\\area\\mrlock\\bin\\mrlock6.drm"
 #define UNCUT_TUREL_MRLOCK13    "\\kain2\\area\\mrlock\\bin\\mrlock13.drm"
-#define UNCUT_TUREL_MRLOCK5     "\\kain2\\area\\mrlock\\bin\\mrlock5.drm"
 #define UNCUT_TUREL_MRLOCK11    "\\kain2\\area\\mrlock\\bin\\mrlock11.drm"
 
 /* Turel's object has no sounds and no evade weights. It gets those of the
@@ -40,7 +39,7 @@
 #define UNCUT_TUREL_MRLOCK6_SNF "\\kain2\\area\\mrlock\\bin\\mrlock6.snf"
 #define UNCUT_TUREL_MRLOCK6_SMF "\\kain2\\area\\mrlock\\bin\\mrlock6.smf"
 
-/* Makes the nine files of the fight from the Lost Levels' files and the
+/* Makes the eight files of the fight from the Lost Levels' files and the
  * disc's, and gives them to `add`. Returns 1, and `report` tells what it made.
  * When a check fails it adds none and returns 0, and `report` tells why. */
 int uncut_turel_scene(UncutReadFile read, UncutAddFile add, void *ctx, char *report, size_t reportSize);

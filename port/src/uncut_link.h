@@ -37,6 +37,13 @@ int add_trigger(Drm *d, const short corner[4][3], int num);
  * (STREAM_GetClipRect). */
 int turn_portal(Drm *d, int num);
 
+/* Raziel passes doorway `num` the other way: its trigger's faces turn, and its
+ * portal. 1, or 0 for no such doorway. */
+int turn_doorway(Drm *d, int num);
+
+/* The face at `face` is seen from its other side. Its texture entry stays. */
+void turn_face(Drm *d, long face);
+
 /* Doorway `num` becomes doorway `to`, with the shape of the other side. That is
  * doorway `there` of the room `from`, which is at `shift` from it. 1, or 0. */
 int fit_doorway(Drm *d, int num, int to, Drm *from, int there, const short shift[3]);

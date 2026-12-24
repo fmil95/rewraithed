@@ -293,6 +293,38 @@ static void face_corner(Drm *d, long face, int k, int at[3])
     }
 }
 
+void turn_face(Drm *d, long face)
+{
+    long morph = ptr(d, T(d) + T_MORPHNORMALS);
+    int corner = g16(d, face + 2);
+
+    p16(d, face + 2, g16(d, face + 4));
+    p16(d, face + 4, corner);
+    p16(d, face + 8, -g16(d, face + 8));
+
+    if (morph != 0)
+    {
+        morph += (face - ptr(d, T(d) + T_FACES)) / FACE_SIZE * 2;
+        p16(d, morph, -g16(d, morph));
+    }
+}
+
+int turn_doorway(Drm *d, int num)
+{
+    long face = signal_face(d, num), portal = find_portal(d, num);
+
+    if ((face == 0) || (portal == 0))
+    {
+        return 0;
+    }
+
+    turn_face(d, face);
+    turn_face(d, face + FACE_SIZE);
+    shape_portal(d, portal, num);
+
+    return !d->bad;
+}
+
 /* the direction that a face with these corners looks to, of any length */
 static void face_normal(int at[3][3], double n[3])
 {

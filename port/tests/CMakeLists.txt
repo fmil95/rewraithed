@@ -111,6 +111,7 @@ if(TARGET rewraithed-jly14)
     game_regression(undercity builders/undercity.c
         "uncut_undercity;uncut_routes;${room_modules};proto_convert;CAMERA;COLLIDE;EVENT;INSTANCE;LOAD3D;MATH3D;RESOLVE;SAVEINFO;SIGNAL;SPLINE" RETAIL HASM PARTIAL)
     set_tests_properties(undercity_retail PROPERTIES TIMEOUT 30)       # 5 s on a free machine
+    game_regression(ids builders/ids.c "uncut_ids;uncut_script;uncut_image" RETAIL)
     game_regression(lost_music builders/lost_music.c "uncut_lost_music;uncut_image;LOAD3D;RESOLVE;SOUND" RETAIL PARTIAL
         WRAP LOAD_DoesFileExist)
     game_regression(spirit_cast_anim builders/spirit_cast_anim.c
@@ -118,12 +119,14 @@ if(TARGET rewraithed-jly14)
     game_regression(monster_clip builders/monster_clip.c
         "uncut_monster_clip;uncut_spirit_cast;uncut_image;LOAD3D;RESOLVE;MONLIB" RETAIL)
 
+    game_regression(ramp_clips builders/ramp_clips.c "uncut_ramp_clips;uncut_spirit_cast;uncut_image;LOAD3D;RESOLVE" RETAIL)
+
     game_regression(reaver_icons builders/reaver_icons.c
         "uncut_reaver_icons;uncut_image;LOAD3D;RESOLVE;VRAM;GLYPH;FX;CAMERA" RETAIL PARTIAL WRAP FX_DrawModel)
 
     # all builders with the player's own files (REWRAITHED_TEST_FILES), or skipped
     game_regression(disc disc/disc.c
-        "uncut_forges;uncut_huba16;uncut_kain2;uncut_lair_retreat;uncut_lost_music;uncut_monster_clip;uncut_morlock_caves;uncut_morlock_water;uncut_oracle_route;uncut_reaver_icons;uncut_routes;uncut_smokestack;uncut_spirit_cast;uncut_spirit_forge;uncut_turel_scene;uncut_turel_water;uncut_undercity;uncut_undercity_rooms;${room_modules};proto_convert;proto_disc;LOAD3D;RESOLVE;STREAM;warpgate_hooks" RETAIL
+        "uncut_forges;uncut_huba16;uncut_ids;uncut_kain2;uncut_lair_retreat;uncut_lost_music;uncut_monster_clip;uncut_morlock_caves;uncut_morlock_water;uncut_oracle_route;uncut_ramp_clips;uncut_reaver_icons;uncut_routes;uncut_smokestack;uncut_spirit_cast;uncut_spirit_forge;uncut_turel_scene;uncut_turel_water;uncut_undercity;uncut_undercity_rooms;${room_modules};proto_convert;proto_disc;LOAD3D;RESOLVE;STREAM;warpgate_hooks" RETAIL
         WRAP lost_levels_folder)
     set_tests_properties(disc_retail PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 60)
 
@@ -132,7 +135,7 @@ if(TARGET rewraithed-jly14)
         WRAP MonsterMessage MonsterCollide MonsterQuery MonsterProcess port_psx_rand
             G2EmulationInstanceQueryPassedFrame G2EmulationInstanceSwitchAnimationAlpha
             G2EmulationInstanceSetAnimSpeed G2EmulationInstanceQueryAnimation G2EmulationInstanceQueryFrame)
-    game_regression(turel_bolt game/turel_bolt.c "uncut_turel;uncut_force;uncut_reaver;COLLIDE;PHYSOBS;PHYSICS;REAVER;MATH3D;STATE" RETAIL HASM PARTIAL
+    game_regression(turel_bolt game/turel_bolt.c "uncut_turel;uncut_force;uncut_reaver;uncut_ramp;COLLIDE;PHYSOBS;PHYSICS;REAVER;MATH3D;STATE" RETAIL HASM PARTIAL
         WRAP G2EmulationInstanceQueryPassedFrame G2EmulationInstanceSetAnimation G2EmulationInstanceSetMode)
     game_regression(force_projectile game/force_projectile.c "uncut_force;uncut_reaver;PHYSOBS;REAVER;EVENT;FX;MATH3D;MONMSG;STATE;roninbss" RETAIL
         PARTIAL)
@@ -143,9 +146,11 @@ if(TARGET rewraithed-jly14)
     game_regression(spirit_glyph game/spirit_glyph.c
         "uncut_spirit;uncut_reaver;uncut_force;GLYPH;FX;COLLIDE;MONLIB;MONSTER;HUMAN;SOUL;ANIMG2;ANMG2ILF;MATH3D;STATE;POOLMMG2;aluka"
         WRAP _FX_BuildSplinters MON_MonsterGlow FX_DoInstanceTwoSegmentGlow)
+    game_regression(ramp game/ramp.c "uncut_ramp;PHYSOBS;PHYSICS;COLLIDE;MATH3D;STATE" RETAIL HASM PARTIAL
+        WRAP G2EmulationInstancePlayAnimation PHYSICS_CheckLineInWorldMask)
     game_regression(spirit_pickup game/spirit_pickup.c "uncut_spirit;RAZIEL;STATE" RETAIL HASM PARTIAL)
     game_regression(forge_gifts game/forge_gifts.c "uncut_content" RETAIL PARTIAL)
-    game_regression(possession game/possession.c "uncut_possession;uncut_possession_bolt;uncut_force;EVENT;MATH3D;PHYSOBS;VM" RETAIL HASM PARTIAL)
+    game_regression(possession game/possession.c "uncut_possession;uncut_possession_bolt;uncut_force;uncut_ramp;EVENT;MATH3D;PHYSOBS;VM" RETAIL HASM PARTIAL)
     game_regression(possession_health game/possession_health.c "uncut_possession_bolt" RETAIL PARTIAL)
     game_regression(daylight game/daylight.c
         "uncut_daylight;GAMELOOP;STREAM;MONLIB;RAZIEL;RAZLIB;SOUND;AADLIB;SAVEINFO;VM;warpgate_hooks" HASM PARTIAL)

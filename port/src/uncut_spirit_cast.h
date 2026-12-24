@@ -19,9 +19,10 @@
 int uncut_spirit_cast_anim(UncutReadFile readMain, UncutReadFile readApril, UncutAddFile add, void *ctx,
                            char *report, size_t reportSize);
 
-/* --- a keylist of another build (uncut_monster_clip.c) --- */
+/* --- a keylist of another build (uncut_monster_clip.c, uncut_ramp_clips.c) --- */
 
 #define NUM_ANIMS       0x0A    /* Object */
+#define ANIM_LIST       0x10
 #define KEYLIST_FX      0x10    /* G2AnimKeylist */
 
 /* 1 if the first models of the two objects have the same number of segments */
@@ -34,5 +35,10 @@ long copy_keylist(Drm *d, Drm *from, int id);
 
 /* the keylist at `keylist` joins the object's list: its ID */
 int list_keylist(Drm *d, long keylist);
+
+/* The disc's object `path` (readMain) goes to `add` after `change`, which takes
+ * keylists from April's (readApril). 1 and `made` in `report`, or 0 and `why`. */
+int change_object(UncutReadFile readMain, UncutReadFile readApril, UncutAddFile add, void *ctx, const char *path,
+                  int (*change)(Drm *d, Drm *april), const char *made, const char *why, char *report, size_t reportSize);
 
 #endif

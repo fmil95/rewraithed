@@ -10,10 +10,12 @@
  * make stay in memory. */
 #include "uncut_forges.h"
 #include "uncut_huba16.h"
+#include "uncut_ids.h"
 #include "uncut_kain2.h"
 #include "uncut_lair_retreat.h"
 #include "uncut_lost_music.h"
 #include "uncut_monster_clip.h"
+#include "uncut_ramp_clips.h"
 #include "uncut_reaver_icons.h"
 #include "uncut_routes.h"
 #include "uncut_spirit_cast.h"
@@ -161,6 +163,11 @@ static int reaver_icons(UncutReadFile read, UncutAddFile add, void *ctx, char *r
     return uncut_reaver_icons(read, read_april, add, ctx, report, size);
 }
 
+static int ramp_clips(UncutReadFile read, UncutAddFile add, void *ctx, char *report, size_t size)
+{
+    return uncut_ramp_clips(read, read_april, add, ctx, report, size);
+}
+
 static int lost_music(UncutReadFile read, UncutAddFile add, void *ctx, char *report, size_t size)
 {
     (void)ctx;
@@ -189,7 +196,8 @@ static const struct
     { "the Lost Levels' music", lost_music, read_lost },
     { "the Spirit Glyph's cast", spirit_cast, read_disc },
     { "a possessed Turelim's arms", monster_clip, read_disc },
-    { "April's pictures of the Reavers", reaver_icons, read_disc }
+    { "April's pictures of the Reavers", reaver_icons, read_disc },
+    { "a block on a ramp", ramp_clips, read_disc }
 };
 
 typedef struct
@@ -452,7 +460,14 @@ static void test_files(void)
         }
         else if (ends_with(m->path, ".drm"))
         {
-            void *body = load(m->data, m->size);
+            void *body;
+
+            if (uncut_new_ids(m->path, m->data, m->size) < 0)
+            {
+                fault("no new UniqueIDs in", m->path);
+            }
+
+            body = load(m->data, m->size);
 
             m->level = (strstr(m->path, "\\area\\") != NULL) ? (Level *)body : NULL;
 
@@ -526,7 +541,12 @@ static unsigned char *game_file(World *w, Room *room, int block)
     }
 
     data = proto_bigfile_read(disc[DISC], path, &size);
-    data = ((data == NULL) && w->uncut) ? whole_file("", path, &size) : data;
+
+    if ((data == NULL) && w->uncut && ((data = whole_file("", path, &size)) != NULL))
+    {
+        CHECK(uncut_new_ids(path, data, size) >= 0);
+    }
+
     room->file[block] = data;
 
     if ((data == NULL) || (block && (size != CRM_SIZE)))
@@ -689,7 +709,7 @@ static const struct
     int limit;
 } known[] =
 {
-    { "mrlock5", "mrlock6", 87 }, { "mrlock2", "mrlock3", 38 }, { "lair12", "lair4", 36 }, { "adda1", "oracle2", 28 },
+    { "mrlock5", "mrlock6", 66 }, { "mrlock2", "mrlock3", 38 }, { "lair12", "lair4", 36 }, { "adda1", "oracle2", 28 },
     { "mrlock12", "lair11", 28 }, { "lair11", "lair4", 24 }, { "lair31", "lair9", 22 }, { "lair7", "lair9", 14 },
     { "lair9", "lair20", 14 }, { "lair17", "lair9", 14 }, { "lair21", "lair9", 14 }, { "lair9", "lair6", 11 },
     { "lair9", "lair7", 11 }, { "lair9", "lair16", 11 }, { "lair9", "lair17", 11 }, { "lair9", "lair21", 11 },
@@ -909,6 +929,70 @@ static void test_objects(World *w)
     }
 }
 
+/* --- the UniqueIDs --- */
+
+static const PhysObProperties *physical(const Object *object)
+{
+    const PhysObProperties *p = (const PhysObProperties *)object->data;
+
+    return ((p != NULL) && (p->ID == 0xB00B)) ? p : NULL;
+}
+
+/* A save can have a record of the object that changes one with the same ID: it
+ * died, or it was somewhere (SAVE_SaveableInstance, InitPhysicalObject). The bytes
+ * of a switch go to another physical object only. */
+static int changes(const Object *object, const Object *other)
+{
+    const PhysObProperties *p = physical(object);
+
+    if ((p == NULL) || (object->oflags2 & 0x80000))
+    {
+        return (object->oflags2 & 0x80000) != 0;
+    }
+
+    return (object->oflags2 & 0x40000) && (p->family != 6) && !((p->family == 3) && (((const PhysObInteractProperties *)p)->newType & 0x80)) &&
+        (!(p->Type & 0x40) || (physical(other) != NULL));
+}
+
+/* No object of a room goes missing in a late save, also not Raziel's start
+ * (GAMELOOP_LevelLoadAndInit). The same object can be in two
+ * rooms, as one of them took the place of the other. */
+static void test_ids(World *w)
+{
+    char what[80];
+    int a, b, i, k;
+
+    for (a = 0; a < w->rooms; a++)
+    {
+        for (b = 0; (w->room[a].level != NULL) && (b < a); b++)
+        {
+            const Level *one = w->room[a].level, *two = w->room[b].level;
+
+            for (i = 0; (two != NULL) && (i < one->numIntros * two->numIntros); i++)
+            {
+                const Intro *x = &one->introList[i / two->numIntros], *y = &two->introList[i % two->numIntros];
+                const Object *object[2] = { NULL, NULL };
+
+                if ((x->UniqueID != y->UniqueID) || (x->UniqueID == 0) || ((x->intronum == y->intronum) && (_stricmp(x->name, y->name) == 0)))
+                {
+                    continue;
+                }
+
+                for (k = 0; k < 2; k++)
+                {
+                    object[k] = (const Object *)find_prop(k ? y->name : x->name)->file;
+                }
+
+                if ((object[0] != NULL) && (object[1] != NULL) && (changes(object[0], object[1]) || changes(object[1], object[0])))
+                {
+                    snprintf(what, sizeof(what), "%s of %s has the UniqueID %d of %s in", x->name, w->room[a].name, (int)x->UniqueID, y->name);
+                    fault(what, w->room[b].name);
+                }
+            }
+        }
+    }
+}
+
 /* --- the emblems of the two added warp gates, through the game's reader (warpgate_hooks.c) --- */
 
 enum { GATES = 16, ADDED = 14, EMBLEMS = 12 };
@@ -1078,6 +1162,7 @@ int main(void)
     scenario = "-uncut";
     worlds[UNCUT].uncut = 1;
     test_blocks(&worlds[UNCUT]);
+    test_ids(&worlds[UNCUT]);
     test_objects(&worlds[UNCUT]);
     test_gates(&worlds[UNCUT]);
 

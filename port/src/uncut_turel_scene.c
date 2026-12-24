@@ -1,9 +1,9 @@
 /*
  * -uncut: the level files of Turel's fight (uncut_turel.c has the fight).
  *
- * The Lost Levels' four Smokestack units get the Turelim music, and Turel's
- * object gets the sounds and the evade weights of the disc's Turelim. The
- * arena (mrlock6) gets the fight's music after the scene that brings him in
+ * The arena (mrlock6) and two of the Lost Levels' rooms beside it get the
+ * Turelim music. Turel's object gets the sounds and the evade weights of the
+ * disc's Turelim. The arena gets the fight's music after the scene that brings him in
  * (event -2). It also gets markers for his ways (uncut_turel_route.c), and
  * water that looks like water (uncut_turel_water.c).
  *
@@ -996,13 +996,13 @@ static int fight_end(Drm *d, Drm *below, Donor *donor, Bank *bank)
 int uncut_turel_scene(UncutReadFile read, UncutAddFile add, void *ctx, char *report, size_t reportSize)
 {
     static const char *const bankTo[] = { UNCUT_TUREL_SNF, UNCUT_TUREL_SMF };
-    /* the four units of the Lost Levels and Turel's object. Then the disc's
+    /* the three rooms of the Lost Levels and Turel's object. Then the disc's
      * files: the Turelim's bank and object, and a unit with its bank for each
      * donor. */
-    enum { ARENA, BELOW, OBJECT = 4, TURELIM, TURELIM_OBJECT = TURELIM + COUNT(bankTo), DONOR, FILES = DONOR + DONORS * 3 };
+    enum { ARENA, BELOW, OBJECT = 3, TURELIM, TURELIM_OBJECT = TURELIM + COUNT(bankTo), DONOR, FILES = DONOR + DONORS * 3 };
     static const char *const path[FILES] =
     {
-        UNCUT_TUREL_MRLOCK6, UNCUT_TUREL_MRLOCK13, UNCUT_TUREL_MRLOCK5, UNCUT_TUREL_MRLOCK11, UNCUT_TUREL_MORBOSS,
+        UNCUT_TUREL_MRLOCK6, UNCUT_TUREL_MRLOCK13, UNCUT_TUREL_MRLOCK11, UNCUT_TUREL_MORBOSS,
         UNCUT_TUREL_TURELIM_SNF, UNCUT_TUREL_TURELIM_SMF, UNCUT_TUREL_TURELIM,
         UNCUT_TUREL_NIGHTA4, UNCUT_TUREL_NIGHTA4_SNF, UNCUT_TUREL_NIGHTA4_SMF,
         UNCUT_TUREL_SKINNR1, UNCUT_TUREL_SKINNR1_SNF, UNCUT_TUREL_SKINNR1_SMF,
@@ -1116,7 +1116,7 @@ int uncut_turel_scene(UncutReadFile read, UncutAddFile add, void *ctx, char *rep
 
         add(ctx, UNCUT_TUREL_MRLOCK6_SNF, bank.snf, bank.snfSize);
         add(ctx, UNCUT_TUREL_MRLOCK6_SMF, bank.smf, bank.smfSize);
-        snprintf(report, reportSize, "the Turelim music in mrlock6, mrlock13, mrlock5 and mrlock11, the fight's music after his scene, the Turelim's sounds for Turel, his ways through mrlock6, the fight's end in mrlock6 with its water and sounds");
+        snprintf(report, reportSize, "the Turelim music in mrlock6, mrlock13 and mrlock11, the fight's music after his scene, the Turelim's sounds for Turel, his ways through mrlock6, the fight's end in mrlock6 with its water and sounds");
     }
 
     for (i = 0; i < TURELIM; i++)

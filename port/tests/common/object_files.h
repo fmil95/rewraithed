@@ -41,4 +41,27 @@ static unsigned char *copy_of(const unsigned char *data, long length, long *copi
     return copy;
 }
 
+/* The readers and the writer for a builder of one object. The test names it with OBJECT_PATH. */
+#ifdef OBJECT_PATH
+static unsigned char *served;
+static long servedSize;
+
+static unsigned char *read_file(int which, const char *path, long *length)
+{
+    CHECK(strcmp(path, OBJECT_PATH) == 0);
+
+    return copy_of(file[which], size[which], length);
+}
+
+static unsigned char *read_main(void *ctx, const char *path, long *length) { (void)ctx; return read_file(DISC, path, length); }
+static unsigned char *read_april(void *ctx, const char *path, long *length) { (void)ctx; return read_file(APRIL, path, length); }
+
+static void add_file(void *ctx, const char *path, const unsigned char *data, long length)
+{
+    (void)ctx;
+    CHECK((served == NULL) && (strcmp(path, OBJECT_PATH) == 0));
+    served = copy_of(data, length, &servedSize);
+}
+#endif
+
 #endif

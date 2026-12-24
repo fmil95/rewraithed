@@ -1077,7 +1077,30 @@ game_fixup(Game/INSTANCE.c
 # the room after that, and Raziel finds the water at its new height.
 game_fixup(Game/EVENT.c
     FIND    "            EVENT_RemoveTimer(&eventTimerArray[i]);\n        }\n    }\n}\n"
-    REPLACE "            EVENT_RemoveTimer(&eventTimerArray[i]);\n        }\n    }\n\n    for (i = 0; i < 5; i++)\n    {\n        WaterLevelProcess *water = &WaterLevelArray[i];\n\n        if ((water->flags & 0x1) && (water->streamUnit == stream))\n        {\n            water->bspTree->localOffset.z = water->zValueTo;\n\n            if ((water->flags & 0x2))\n            {\n                stream->level->waterZLevel = water->oldWaterZ - water->oldGlobalOffset + stream->level->terrain->BSPTreeArray->globalOffset.z + water->zValueTo;\n                stream->level->terrain->UnitChangeFlags |= 0x1;\n            }\n\n            water->flags = 0;\n        }\n    }\n}\n")
+    REPLACE "            EVENT_RemoveTimer(&eventTimerArray[i]);\n        }\n    }\n\n    for (i = 0; i < WATER_MOVES; i++)\n    {\n        WaterLevelProcess *water = &WaterLevelArray[i];\n\n        if ((water->flags & 0x1) && (water->streamUnit == stream))\n        {\n            water->bspTree->localOffset.z = water->zValueTo;\n\n            if ((water->flags & 0x2))\n            {\n                stream->level->waterZLevel = water->oldWaterZ - water->oldGlobalOffset + stream->level->terrain->BSPTreeArray->globalOffset.z + water->zValueTo;\n                stream->level->terrain->UnitChangeFlags |= 0x1;\n            }\n\n            water->flags = 0;\n        }\n    }\n}\n")
+
+# -uncut: undrct1 moves five groups of terrain with its water, and undrct22 two.
+# The game has five places for moves, and it drops a move without one, but the
+# script counts it. So there are eight places, and a new move of a group takes the
+# place of the old one. Without -uncut there are still five and no such rule.
+game_fixup(Game/EVENT.c
+    FIND    "static WaterLevelProcess WaterLevelArray[5];\n"
+    REPLACE "#define WATER_MOVES 8\n\nstatic WaterLevelProcess WaterLevelArray[WATER_MOVES];\n")
+game_fixup(Game/EVENT.c
+    FIND    "for (i = 5; i > 0; i--, curWater++)\n"
+    REPLACE "for (i = WATER_MOVES; i > 0; i--, curWater++)\n")
+game_fixup(Game/EVENT.c
+    FIND    "WaterLevelProcess *EVENT_GetNextTerrainMove()\n{\n    int i;\n\n    for (i = 0; i < 5; i++)\n"
+    REPLACE "WaterLevelProcess *EVENT_GetNextTerrainMove(BSPTree *bspTree)\n{\n    extern int port_has_flag(const char *name);\n    int uncut = port_has_flag(\"-uncut\");\n    int i;\n\n    for (i = 0; uncut && (i < WATER_MOVES); i++)\n    {\n        if ((WaterLevelArray[i].flags & 0x1) && (WaterLevelArray[i].bspTree == bspTree))\n        {\n            return &WaterLevelArray[i];\n        }\n    }\n\n    for (i = 0; i < (uncut ? WATER_MOVES : 5); i++)\n")
+game_fixup(Game/EVENT.c
+    FIND    "curWater = EVENT_GetNextTerrainMove();\n"
+    REPLACE "curWater = EVENT_GetNextTerrainMove(bspTree);\n")
+
+# The game's memset has two arguments in the wrong order. A new game kept the moves
+# of the old one, and wrote to rooms that are gone. This fix is also without -uncut.
+game_fixup(Game/EVENT.c
+    FIND    "    for (i = 0; i < 5; i++)\n    {\n        memset(&WaterLevelArray[i], sizeof(WaterLevelProcess), 0);"
+    REPLACE "    for (i = 0; i < WATER_MOVES; i++)\n    {\n        memset(&WaterLevelArray[i], 0, sizeof(WaterLevelProcess));")
 
 # -uncut: the forges' scenes speak only at the first forge Raziel imbues a
 # reaver in (port_uncut_forge_voice, uncut_content.c); a skipped voice is -1.
@@ -1725,6 +1748,28 @@ game_fixup(Game/EVENT.c
 game_fixup(Game/FX.c
     FIND    "        if (InitFlag == 0)\n        {\n            FX_StartGenericBlastring("
     REPLACE "        if (InitFlag == 0)\n        {\n            extern int port_uncut_force_ripples(Instance *instance);\n\n            if (port_uncut_force_ripples(instance) == 0)\n            {\n                break;\n            }\n\n            FX_StartGenericBlastring(")
+
+# -uncut: port_uncut_ramp_move (uncut_ramp.c) comes before the game's check of a push
+# or a flip (PushPhysOb, FlipPhysOb). It answers for a block of the Undercity with a
+# ramp under it or in front of it. For all others it answers 7, and the game decides.
+# port_uncut_ramp_slide moves the block on the ramp. It acts in mode 0x100 only, which
+# no code of the game sets.
+game_fixup(Game/PHYSOBS.c
+    FIND    "            result = PHYSOBS_CheckForValidMove(instance);\n"
+    REPLACE "            {\n                extern int port_uncut_ramp_move(Instance *block);\n\n                result = port_uncut_ramp_move(instance);\n            }\n\n            if (result == 7)\n            {\n                result = PHYSOBS_CheckForValidMove(instance);\n            }\n")
+game_fixup(Game/PHYSOBS.c
+    FIND    "                ExecuteFlip(instance);\n            }\n"
+    REPLACE "                ExecuteFlip(instance);\n            }\n\n            {\n                extern void port_uncut_ramp_slide(Instance *block);\n\n                port_uncut_ramp_slide(instance);\n            }\n")
+
+# ... a tilted block (0x200, only uncut_ramp.c sets it) stays so when Raziel lets go of it
+game_fixup(Game/PHYSOBS.c
+    FIND    "    ResetOrientation(instance);\n\n    Data->Mode = 0x1;\n"
+    REPLACE "    ResetOrientation(instance);\n\n    if (!(Data->Mode & 0x200))\n    {\n        Data->Mode = 0x1;\n    }\n")
+
+# ... and Raziel reaches a block on a ramp from one stair lower (port_uncut_ramp_reach).
+game_fixup(Game/RAZIEL/SENSES.c
+    FIND    "                    if ((Ptr->xyDistance < 525) && ((Ptr->zDelta > -256) && (Ptr->zDelta < 256))"
+    REPLACE "                    extern int port_uncut_ramp_reach(Instance *block);\n\n                    if ((Ptr->xyDistance < 525) && ((Ptr->zDelta > -256) && (Ptr->zDelta < port_uncut_ramp_reach(Ptr->instance)))")
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     include("${PORT_DIR}/linux/fixups.cmake")

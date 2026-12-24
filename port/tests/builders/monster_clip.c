@@ -8,15 +8,13 @@
 #include "Game/MONSTER/MONLIB.h"
 
 #include "uncut_monster_clip.h"
+#define OBJECT_PATH UNCUT_MORLOCK_DRM
 #include "../common/object_files.h"
 
 #include <stddef.h>
 
 enum { SEGMENTS = 37, CLIPS = 4, ROWS = 5, EMPTY_ROW = 3, DATA = 40 };
 enum { APRIL_CLIP = 2, APRIL_ROW = 1 };
-
-static unsigned char *served;
-static long servedSize;
 
 /* April's MonsterAttributes have a number more in front of the lists. */
 static void make_object(int april, int segments, int fx)
@@ -79,23 +77,6 @@ static void make_object(int april, int segments, int fx)
     }
 
     save_object(&d, april);
-}
-
-static unsigned char *read_file(int which, const char *path, long *length)
-{
-    CHECK(strcmp(path, UNCUT_MORLOCK_DRM) == 0);
-
-    return copy_of(file[which], size[which], length);
-}
-
-static unsigned char *read_main(void *ctx, const char *path, long *length) { (void)ctx; return read_file(DISC, path, length); }
-static unsigned char *read_april(void *ctx, const char *path, long *length) { (void)ctx; return read_file(APRIL, path, length); }
-
-static void add_file(void *ctx, const char *path, const unsigned char *data, long length)
-{
-    (void)ctx;
-    CHECK((served == NULL) && (strcmp(path, UNCUT_MORLOCK_DRM) == 0));
-    served = copy_of(data, length, &servedSize);
 }
 
 static int build(void)

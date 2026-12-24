@@ -10,15 +10,13 @@
  *
  * Called from add_uncut_april_clips (mod_files.c) at start-up.
  */
-#include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 
 #include "common.h"
 #include "Game/MONSTER/MONSTER.h"
 
 #include "uncut_monster_clip.h"
-#include "uncut_spirit_cast.h"  /* copy_keylist */
+#include "uncut_spirit_cast.h"  /* copy_keylist, change_object */
 
 #define O_DATA          0x1C    /* Object */
 #define NO_ANIM         -1
@@ -65,7 +63,7 @@ static int add_clip(Drm *d, Drm *april)
         }
     }
 
-    if (d->bad || (rows == 0) || (roles == 0) || (aprilRoles == 0) || (row == 0) || (clips < 0) || (clips >= 127) ||
+    if (!same_skeleton(d, april) || d->bad || (rows == 0) || (roles == 0) || (aprilRoles == 0) || (row == 0) || (clips < 0) || (clips >= 127) ||
         (number(d, roles + MONSTER_ANIM_FLIPSWITCH) != NO_ANIM) || (number(april, aprilRoles + MONSTER_ANIM_SHOVE) == NO_ANIM) ||
         ((clip = copy_keylist(d, april, number(april, aprilRow + offsetof(MonsterAnim, index)))) == 0) || (g32(d, clip + KEYLIST_FX) != 0))
     {
@@ -83,22 +81,6 @@ static int add_clip(Drm *d, Drm *april)
 int uncut_monster_clip(UncutReadFile readMain, UncutReadFile readApril, UncutAddFile add, void *ctx,
                        char *report, size_t reportSize)
 {
-    long mainSize = 0, aprilSize = 0, size;
-    unsigned char *mainFile = readMain(ctx, UNCUT_MORLOCK_DRM, &mainSize), *aprilFile = readApril(ctx, UNCUT_MORLOCK_DRM, &aprilSize), *out = NULL;
-    Drm d = { 0 }, april = { 0 };
-
-    if (drm_load(&d, mainFile, mainSize) && drm_load(&april, aprilFile, aprilSize) &&
-        same_skeleton(&d, &april) && add_clip(&d, &april) && ((out = drm_save(&d, &size)) != NULL))
-    {
-        add(ctx, UNCUT_MORLOCK_DRM, out, size);
-    }
-
-    snprintf(report, reportSize, "%s", (out != NULL) ? "a possessed Turelim's arms at a lever" : "the Turelim of the disc or of the April disc is not as expected");
-    free(out);
-    drm_free(&d);
-    drm_free(&april);
-    free(mainFile);
-    free(aprilFile);
-
-    return out != NULL;
+    return change_object(readMain, readApril, add, ctx, UNCUT_MORLOCK_DRM, add_clip, "a possessed Turelim's arms at a lever",
+                         "the Turelim of the disc or of the April disc is not as expected", report, reportSize);
 }
