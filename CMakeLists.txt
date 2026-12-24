@@ -7,6 +7,11 @@ endif()
 
 project(rewraithed LANGUAGES C CXX)
 
+# Fixups that only remove text have an empty REPLACE (cmake 3.31 and later warn).
+if(POLICY CMP0174)
+    cmake_policy(SET CMP0174 NEW)
+endif()
+
 # Shown by the launcher; bump with each release (v0.99x is Beta 24).
 set(REWRAITHED_VERSION "0.99x")
 

@@ -12,6 +12,7 @@
  */
 #include "common.h"
 #include "Game/FX.h"
+#include "Game/INSTANCE.h"
 #include "Game/OBTABLE.h"
 #include "Game/PHYSOBS.h"
 #include "Game/REAVER.h"

@@ -575,6 +575,15 @@ if(MSVC)
     # process.
     target_link_options(${GAME_TARGET} PRIVATE /DYNAMICBASE:NO /FIXED /BASE:0x400000 /LARGEADDRESSAWARE)
     set_target_properties(${GAME_TARGET} PROPERTIES VS_DEBUGGER_WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+    # soul-re's C is written to match the original's machine code, so these stay
+    # as they are; only its files are exempt, not the port's.
+    set_property(SOURCE ${GAME_SRCS} ${OVERLAY_SRCS} APPEND PROPERTY COMPILE_OPTIONS
+        /wd4003  # STACK_SET() and STACK_RESTORE() without their argument
+        /wd4028  # long * in a prototype, intptr_t * in the definition
+        /wd4113  # callbacks declared with (), not (void)
+        /wd4142  # unsigned long in a prototype, uintptr_t in the definition
+        /wd4333  # (unsigned char)x >> 8: always 0, as in the original
+    )
 else()
     target_compile_options(${GAME_TARGET} PRIVATE -include "${PORT_DIR}/include/port/prefix.h")
 endif()

@@ -18,6 +18,7 @@
  * picked for him as on the page. So it is when a game where he has it starts.
  */
 #include "common.h"
+#include "Game/GAMELOOP.h"
 #include "Game/INSTANCE.h"
 #include "Game/DEBUG.h"
 #include "Game/MONSTER/MONLIB.h"

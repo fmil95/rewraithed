@@ -44,6 +44,14 @@ target_compile_definitions(psycross PUBLIC
 
 if(MSVC)
     target_compile_options(psycross PRIVATE /W1 /wd4244 /wd4996)
+    # Harmless in a 32-bit build; for the submodule's files, not port/psycross.
+    set_property(SOURCE ${PSYCROSS_SRCS_C} ${PSYCROSS_SRCS_CPP} APPEND PROPERTY COMPILE_OPTIONS
+        /wd4005  # APIENTRY (glad, windows.h) and M_PI (SDL, math.h)
+        /wd4028  # u_int * and u_long *
+        /wd4113  # callbacks declared with (), not (void)
+        /wd4477  # %p given a ULONG_PTR
+        /wd4838  # -1 and shorts in unsigned initialisers
+    )
 endif()
 
 target_link_libraries(psycross PUBLIC SDL2::SDL2-static OpenAL::OpenAL)

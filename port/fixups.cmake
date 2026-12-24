@@ -1780,6 +1780,15 @@ game_fixup(Game/PHYSOBS.c
     FIND    "                len = (len << 12) / gameTrackerX.timeMult;"
     REPLACE "                len = (len * 4096) / (long)gameTrackerX.timeMult;")
 
+# Reads of uninitialised locals whose value is never used, there only to make
+# the PSX compiler order its code the same way.
+game_fixup(Game/COLLIDE.c
+    FIND    "    // garbage code for reordering\n    if (intersect != NULL)\n    {\n        temp = -temp;\n    }\n\n"
+    REPLACE "")
+game_fixup(Game/PHYSICS.c
+    FIND    "    // garbage code for reordering\n    if (freeSpot != 0)\n    {\n        temp = -temp;\n    }\n\n"
+    REPLACE "")
+
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     include("${PORT_DIR}/linux/fixups.cmake")
 endif()

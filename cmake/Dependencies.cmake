@@ -35,3 +35,9 @@ FetchContent_Declare(pl_mpeg
 )
 
 FetchContent_MakeAvailable(SDL2 openal pl_mpeg)
+
+# OpenAL Soft in a 32-bit build: a 64-bit shift in a branch that is not
+# compiled in (C4293), and a signed limit compared with an unsigned (C4018).
+if(MSVC)
+    target_compile_options(OpenAL PRIVATE /wd4293 /wd4018)
+endif()

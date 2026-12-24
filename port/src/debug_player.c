@@ -19,6 +19,7 @@
 
 #include "common.h"
 #include "Game/CAMERA.h"
+#include "Game/STREAM.h"
 
 extern GameTracker gameTrackerX;
 
