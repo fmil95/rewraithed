@@ -3,9 +3,9 @@
  * elemental forms from the April 14, 1999 prototype.
  *
  * The page (at the bottom of the debug menu, -uncut only) turns possession
- * (uncut_possession.c) and the Spirit Glyph (uncut_spirit.c) on and off,
- * and picks one of five reavers: Sunlight, Water, Stone, Spirit, Sound (the
- * Fire Reaver is in the game already).
+ * (uncut_possession.c), the Spirit Glyph (uncut_spirit.c) and the amplified
+ * force (uncut_force.c) on and off, and picks one of five reavers: Sunlight,
+ * Water, Stone, Spirit, Sound (the Fire Reaver is in the game already).
  *
  * July still carries all eight reavers' numbers (1 Spectral, 2 Material,
  * 3 Sunlight, 4 Water, 5 Stone, 6 Fire, 7 Spirit, 8 Sound), their colours in
@@ -44,6 +44,7 @@
 #include "Game/INSTANCE.h"
 #include "Game/DEBUG.h"
 #include "Game/MONSTER/MONLIB.h"
+#include "uncut_force.h"
 
 #include <stdio.h>
 
@@ -85,6 +86,7 @@ DebugMenuLine port_cutContentMenu[] = {
     {DEBUG_LINE_TYPE_MENU, 0, 0, "MAIN MENU...", (long *)standardMenu, 0},
     {DEBUG_LINE_TYPE_BIT, 0, 0, "Possession", &cutToggles, CUT_POSSESSION},
     {DEBUG_LINE_TYPE_BIT, 0, 0, "Spirit Glyph", &cutToggles, CUT_SPIRIT},
+    {DEBUG_LINE_TYPE_BIT, 0, 0, "Amplified Force", (long *)&debugRazielFlags1, ABILITY_AMPLIFIED_FORCE},
     {DEBUG_LINE_TYPE_BIT, 0, 0, "Sunlight Reaver", &cutReavers, 1 << 3},
     {DEBUG_LINE_TYPE_BIT, 0, 0, "Water Reaver", &cutReavers, 1 << 4},
     {DEBUG_LINE_TYPE_BIT, 0, 0, "Stone Reaver", &cutReavers, 1 << 5},

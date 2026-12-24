@@ -112,20 +112,22 @@ if(TARGET rewraithed-jly14)
     set_tests_properties(disc_retail PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 60)
 
     # code that runs in play
-    game_regression(turel_boss game/turel_boss.c "uncut_turel;MONAPI;MONTABLE;REAVER;MATH3D;STATE;ANIMG2;POOLMMG2" RETAIL
+    game_regression(turel_boss game/turel_boss.c "uncut_turel;uncut_force;MONAPI;MONTABLE;REAVER;MATH3D;STATE;ANIMG2;POOLMMG2" RETAIL
         WRAP MonsterMessage MonsterCollide MonsterQuery MonsterProcess port_psx_rand
             G2EmulationInstanceQueryPassedFrame G2EmulationInstanceSwitchAnimationAlpha
             G2EmulationInstanceSetAnimSpeed G2EmulationInstanceQueryAnimation G2EmulationInstanceQueryFrame)
-    game_regression(turel_bolt game/turel_bolt.c "uncut_turel;COLLIDE;PHYSOBS;PHYSICS;REAVER;MATH3D;STATE" RETAIL HASM PARTIAL
+    game_regression(turel_bolt game/turel_bolt.c "uncut_turel;uncut_force;COLLIDE;PHYSOBS;PHYSICS;REAVER;MATH3D;STATE" RETAIL HASM PARTIAL
         WRAP G2EmulationInstanceQueryPassedFrame G2EmulationInstanceSetAnimation G2EmulationInstanceSetMode)
+    game_regression(force_projectile game/force_projectile.c "uncut_force;PHYSOBS;REAVER;EVENT;FX;MATH3D;MONMSG;STATE;roninbss" RETAIL
+        PARTIAL)
     game_regression(turel_evade game/turel_evade.c
         "uncut_turel;uncut_turel_route;MONAPI;MONLIB;MONSTER;MATH3D;PHYSICS;STATE;ANIMG2;INSTNCG2;POOLMMG2;QUATVM;TIMERG2;VM" RETAIL
         HASM PARTIAL)
     game_regression(turel_route game/turel_route.c "uncut_turel_route;MATH3D" RETAIL)
     game_regression(spirit_glyph game/spirit_glyph.c
-        "uncut_spirit;GLYPH;FX;COLLIDE;MONLIB;MONSTER;HUMAN;SOUL;ANIMG2;ANMG2ILF;MATH3D;STATE;POOLMMG2;aluka"
+        "uncut_spirit;uncut_force;GLYPH;FX;COLLIDE;MONLIB;MONSTER;HUMAN;SOUL;ANIMG2;ANMG2ILF;MATH3D;STATE;POOLMMG2;aluka"
         WRAP _FX_BuildSplinters MON_MonsterGlow FX_DoInstanceTwoSegmentGlow)
-    game_regression(possession game/possession.c "uncut_possession;EVENT;MATH3D;PHYSOBS" RETAIL PARTIAL)
+    game_regression(possession game/possession.c "uncut_possession;uncut_force;EVENT;MATH3D;PHYSOBS" RETAIL PARTIAL)
     game_regression(daylight game/daylight.c
         "uncut_daylight;GAMELOOP;STREAM;MONLIB;RAZIEL;RAZLIB;SOUND;AADLIB;SAVEINFO;VM;warpgate_hooks" HASM PARTIAL)
     game_regression(warp_gates game/warp_gates.c "warpgate_hooks;STREAM")

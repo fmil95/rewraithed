@@ -320,7 +320,6 @@ static Shot run(int rate, int way, int aim, int look, int side)
 
     seen = (Shot){.end = NEVER};
     gameTrackerX.timeMult = rate;
-    gameTrackerX.playerInstance = &raziel.instance;
     gameTrackerX.instanceList = &list;
     gameTrackerX.gameData.asmData.MorphTime = 1000;
 
@@ -576,6 +575,7 @@ int main(void)
 
     fire = choice->functions.stateFunction;
 
+    gameTrackerX.playerInstance = &raziel.instance;
     test_launch();
 
     for (i = 0; i < 4; i++)

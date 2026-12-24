@@ -1568,6 +1568,49 @@ game_fixup(Game/REAVER.c
     FIND    "                pData->birthInstance->collideFunc = CollideReaverProjectile;\n"
     REPLACE "                pData->birthInstance->collideFunc = CollideReaverProjectile;\n\n                if (reaverData->CurrentReaver == 9)\n                {\n                    reaverData->CurrentReaver = 2;\n                }\n")
 
+# -uncut: the plain and the amplified force (port/src/uncut_force.c). Raziel
+# always fires the plain projectile, because the amplified one has no data.
+# port_uncut_force_weapon gives its damage and its push.
+game_fixup(Game/RAZIEL/RAZLIB.c
+    FIND    "    PHYSOB_BirthProjectile(instance, 49, ((char *)&Raziel.Abilities)[1] & 0x1);"
+    REPLACE "    extern int port_has_flag(const char *name);\n\n    PHYSOB_BirthProjectile(instance, 49, (((char *)&Raziel.Abilities)[1] & 0x1) && !port_has_flag(\"-uncut\"));")
+game_fixup(Game/PHYSOBS.c
+    FIND    "        weapon = temp[temp2->joint].weapon;\n"
+    REPLACE "        {\n            extern PhysObWeaponAttributes *port_uncut_force_weapon(Instance *instance, PhysObWeaponAttributes *weapon);\n\n            weapon = port_uncut_force_weapon(instance, temp[temp2->joint].weapon);\n        }\n")
+
+# port_uncut_force_throw decides if a hit throws the enemy, and how fast. The
+# message carries the speed. The Force Glyph sends none, and keeps retail's.
+game_fixup(Game/PHYSOBS.c
+    FIND    "(instance->parent == gameTrackerX.playerInstance))\n                    {\n                        INSTANCE_Post(target, 0x80001, 0);\n"
+    REPLACE "(instance->parent == gameTrackerX.playerInstance))\n                    {\n                        extern int port_uncut_force_throw(void);\n                        int speed;\n\n                        speed = port_uncut_force_throw();\n\n                        if (speed != 0)\n                        {\n                            INSTANCE_Post(target, 0x80001, speed);\n                        }\n")
+game_fixup(Game/MONSTER/MONMSG.c
+    FIND    "            MON_LaunchMonster(instance, temp3, 100, 70);\n"
+    REPLACE "            MON_LaunchMonster(instance, temp3, (message->Data != 0) ? message->Data : 100, 70);\n")
+
+# port_uncut_force_plain removes two more sources of damage: the Reaver's own
+# hit, and Dumah's rule that each hit does the same damage.
+game_fixup(Game/REAVER.c
+    FIND    "        case 2:\n            reavType = 4096;\n            break;\n"
+    REPLACE "        case 2:\n        {\n            extern int port_uncut_force_plain(void);\n\n            reavType = port_uncut_force_plain() ? 0 : 4096;\n            break;\n        }\n")
+game_fixup(Overlays/roninbss/roninbss.c
+    FIND    "        if (vars->hit_timer < time)\n        {\n            ((evMonsterHitData *)data)->power = 4096;\n"
+    REPLACE "        extern int port_uncut_force_plain(void);\n\n        if ((vars->hit_timer < time) && ((((evMonsterHitData *)data)->power != 0) || (port_uncut_force_plain() == 0)))\n        {\n            ((evMonsterHitData *)data)->power = 4096;\n")
+
+# port_uncut_force_amplified decides if the terrain gets the mark that a script
+# reads as ATTR_AMPLIFIEDFORCED. The retail game always answers 0, and no
+# terrain of any level has this flag.
+game_fixup(Game/PHYSOBS.c
+    FIND    "            COLLIDE_SetBSPTreeFlag(collideInfo, 0x400);\n"
+    REPLACE "            extern int port_uncut_force_amplified(void);\n\n            COLLIDE_SetBSPTreeFlag(collideInfo, port_uncut_force_amplified() ? 0x404 : 0x400);\n")
+game_fixup(Game/EVENT.c
+    FIND    "    case 125:\n        break;\n"
+    REPLACE "    case 125:\n        if ((bspTree->flags & 0x4))\n        {\n            value = 1;\n\n            bspTree->flags &= ~0x4;\n        }\n\n        break;\n")
+
+# port_uncut_force_ripples answers 0 for the plain projectile of the force.
+game_fixup(Game/FX.c
+    FIND    "        if (InitFlag == 0)\n        {\n            FX_StartGenericBlastring("
+    REPLACE "        if (InitFlag == 0)\n        {\n            extern int port_uncut_force_ripples(Instance *instance);\n\n            if (port_uncut_force_ripples(instance) == 0)\n            {\n                break;\n            }\n\n            FX_StartGenericBlastring(")
+
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     include("${PORT_DIR}/linux/fixups.cmake")
 endif()
