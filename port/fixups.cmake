@@ -742,6 +742,25 @@ game_fixup(Game/RAZIEL/RAZIEL.c
     FIND    "            Raziel.Senses.Flags &= ~0x10;\n\n            ControlFlag &= ~0x20000;\n"
     REPLACE "            {\n                extern void port_uncut_cutscene(int on);\n\n                port_uncut_cutscene(0);\n            }\n\n            Raziel.Senses.Flags &= ~0x10;\n\n            ControlFlag &= ~0x20000;\n")
 
+# -uncut: Raziel's pose with the bolt of his possession and out of his body, and
+# no harm to the body.
+game_fixup(Game/RAZIEL/HEALTH.c
+    FIND    "void ProcessHealth(Instance *instance)\n{\n"
+    REPLACE "void ProcessHealth(Instance *instance)\n{\n    extern void port_uncut_raziel_body(Player *player, RazielData *data);\n\n    port_uncut_raziel_body(&Raziel, PlayerData);\n\n")
+
+# -uncut: a force field's pulse and fade keep their speed above 30 FPS.
+game_fixup(Game/FX.c
+    FIND    "    temp = rcos(field->deg) * field->size_change;\n\n    field->deg = (field->deg + field->deg_change) & 0xFFF;\n"
+    REPLACE "    extern int port_uncut_field_ticks(void);\n\n    temp = rcos(field->deg) * field->size_change;\n\n    field->deg = (field->deg + (field->deg_change * port_uncut_field_ticks())) & 0xFFF;\n")
+
+game_fixup(Game/FX.c
+    FIND    "field->start_fade - 128;"
+    REPLACE "field->start_fade - (128 * port_uncut_field_ticks());")
+
+game_fixup(Game/FX.c
+    FIND    "field->end_fade - 512;"
+    REPLACE "field->end_fade - (512 * port_uncut_field_ticks());")
+
 # -uncut: the Spirit Glyph (port/src/uncut_spirit.c), glyph 8 of an eight
 # glyph menu. Its slot is between the Sunlight and plane shift glyphs. The
 # menu takes each slot's glyph from port_uncut_slot_glyph.

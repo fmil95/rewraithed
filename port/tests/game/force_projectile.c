@@ -52,6 +52,8 @@ static GenericBlastringParams ring;
 static GenericFXObject effects = {.BlastList = &ring};
 static Object particle = {.data = &effects};
 static int rings;
+static int ticks;          /* of 1/30 s in a frame */
+static PrimPool pool;
 
 /* what the enemy gets */
 static struct
@@ -348,11 +350,47 @@ static void test_dumah(int rules)
     CHECK((dumahPower == 4096) && (extra.hit_timer > 10000));
 }
 
+/* The ring of a projectile and Raziel's shield: 4096 / 128 steps to fade in, whatever
+ * the frame rate. Without -uncut each frame is a step. The pool is full, so
+ * nothing is drawn. */
+static void test_field(void)
+{
+    static const int in_frame[] = {1, 0, 1, 2};
+    int i;
+
+    for (uncut = 0; uncut < 2; uncut++)
+    {
+        FXForceFieldEffect field = {.instance = &shot, .size = 100, .deg_change = 64, .start_fade = 4096, .color = 0x802020};
+        int all = 0;
+
+        scenario = uncut ? "the pulse and the fade of a force field" : "a force field without -uncut";
+
+        for (i = 0; i < COUNT(in_frame); i++)
+        {
+            ticks = in_frame[i];
+            all += uncut ? ticks : 1;
+            FX_DrawFField(&matrices[0], &field);
+            CHECK((field.deg == (all * 64)) && (field.start_fade == 4096 - (all * 128)));
+        }
+
+        field.start_fade = 0;
+        field.end_fade = 4096;
+
+        for (i = 0; i < 2; i++)
+        {
+            ticks = i * 2;
+            FX_DrawFField(&matrices[0], &field);
+            CHECK(field.end_fade == 4096 - (512 * (uncut ? ticks : i + 1)));
+        }
+    }
+}
+
 int main(void)
 {
     int rules;
 
     gameTrackerX.playerInstance = &raziel;
+    gameTrackerX.primPool = &pool;
     gameTrackerX.gameData.asmData.MorphTime = 1000;
     ring.lifeTime = 10;
 
@@ -368,6 +406,40 @@ int main(void)
 
     test_retail_amplified();
     test_throw();
+    test_field();
 
     return 0;
+}
+
+int port_hud_ticks(void)
+{
+    return ticks;
+}
+
+/* how the ring is turned, coloured and how large it is does not matter here */
+int rcos(int a)
+{
+    (void)a;
+    return 0;
+}
+
+MATRIX *RotMatrixX(long r, MATRIX *m)
+{
+    (void)r;
+    return m;
+}
+
+MATRIX *RotMatrixZ(long r, MATRIX *m)
+{
+    (void)r;
+    return m;
+}
+
+void LoadAverageCol(unsigned char *v0, unsigned char *v1, long p0, long p1, unsigned char *v2)
+{
+    (void)v0;
+    (void)v1;
+    (void)p0;
+    (void)p1;
+    (void)v2;
 }

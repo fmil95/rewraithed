@@ -22,4 +22,11 @@ int port_uncut_force_throw(void);
  * ripples */
 int port_uncut_force_ripples(Instance *instance);
 
+/* February's AbsorbPhysOb: a projectile glides to segment `node` of `Force`
+ * and shrinks to nothing in `time` (of GameTracker.timeMult) */
+void port_uncut_absorb(Instance *instance, int time, Instance *Force, int node);
+
+/* FX_DrawFField (FX.c): how many steps a force field takes in this frame */
+int port_uncut_field_ticks(void);
+
 #endif

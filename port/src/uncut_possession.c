@@ -1,39 +1,40 @@
 /*
  * -uncut: Raziel's possession ability, cut from the game.
  *
- * The February 1999 prototype has most of it. An idle monster hands commands
- * shaped like Raziel's controls to MON_PossessedMessageHandler (move in a
- * direction, attack, fire a projectile, stop). That function moves and fights
- * with the monster's own speeds and attacks. At a switch the monster turns to it
- * and plays a clip (MON_DoEntry, MON_Do). Raziel's player structure has a
- * "possessed" instance, which gets the pad's commands. The code that sets it is
- * not found in that build. Here is the whole, in the spirit of the rest:
- *
- *  - Feed possesses the monster nearest the middle of the view while Raziel
- *    aims (L2 + R2, or the mouse's aim button).
- *  - The monster becomes "controlled", as level scripts make monsters (message
- *    0x4000E). Its AI stands aside, and the camera follows it.
- *  - Each frame the pad becomes the February messages, posted to it. Raziel's
- *    own controls are cleared, but for Start and Select.
- *  - Feed again, or the monster's death, gives Raziel back his body. So does
- *    turning possession off on the debug menu's Cut Content page.
+ *  - Raziel aims (L2 + R2, or the mouse's aim button), holds Feed, and lets go.
+ *    The bolt (uncut_possession_bolt.c) possesses the monster nearest the
+ *    middle of the view.
+ *  - His body stands in a shield, and nothing hurts it.
+ *  - The camera follows the monster, and the pad moves it and makes it fight.
+ *    Of Raziel's own controls only Start and Select stay.
  *  - Attack by a switch (a valve, a lever) works it, as Raziel does. A monster
  *    that has the clip goes to arm's length of the switch and turns to it
  *    first. It hears nothing until the clip's end.
+ *  - Feed again, or the monster's death, gives Raziel back his body. So does
+ *    turning possession off on the debug menu's Cut Content page.
+ *  - Far from his body soul energy leaves the monster, and then the link breaks.
  *  - A cutscene (Raziel puppeted by a level script) gives Raziel back his body
  *    before it starts. None can be possessed until it ends.
  *  - A cutscene that the possessed monster set off (the city9 valve's) was
  *    written for Raziel doing it. It leaves him where he would have stood, so
  *    he is put back where he was.
  *
- * MON_PossessedMessageHandler is the February function (decompiled by
- * AesirHod, 95% matching), adapted to the July structures. The hook in
- * MON_IdleMessageHandler (fixup) is the February one, taken by the possessed
- * monster only.
+ * The monster is "controlled", as level scripts make monsters (message 0x4000E),
+ * and its AI stands aside. Each frame the pad becomes the messages of the
+ * February 1999 prototype's MON_PossessedMessageHandler, posted to it. That
+ * function (decompiled by AesirHod, 95% matching) is adapted here to the July
+ * structures. It moves and fights with the monster's own speeds and attacks.
+ *
+ * Called from GAMEPAD_Process (GAMEPAD.c), RazielPost (RAZIEL.c),
+ * MON_IdleMessageHandler (MONMSG.c), MON_Attack, MON_Projectile, MON_Surprised
+ * and MON_Notice (MONSTER.c) (fixups).
  */
+#include "uncut_possession.h"
+#include "uncut_turel.h"
 #include "common.h"
 #include "Game/INSTANCE.h"
 #include "Game/CAMERA.h"
+#include "Game/FX.h"
 #include "Game/MATH3D.h"
 #include "Game/MONSTER/MONLIB.h"
 #include "Game/PHYSOBS.h"
@@ -53,13 +54,9 @@ int ratan2(int y, int x);
 int rsin(int a);
 int rcos(int a);
 
-/* game commands (GAMEPAD's translation of the pad) */
+/* more game commands (uncut_possession.h) */
 #define CMD_DIRECTIONS  0x000F
-#define CMD_TELEKINESIS 0x0010  /* Triangle */
-#define CMD_ATTACK      0x0020  /* Square */
-#define CMD_FEED        0x0040  /* Circle */
 #define CMD_STEALTH     0x0200  /* R1 */
-#define CMD_AIM         0x0C00  /* L2 + R2 */
 #define CMD_KEEP        0xC000  /* Start, Select: the pause and glyph menus */
 
 #define MAGIC_MONSTER   0xACE00065
@@ -67,6 +64,11 @@ int rcos(int a);
 /* how far, and how far off the middle of the view, a monster can be */
 #define POSSESS_RANGE   8000
 #define POSSESS_ANGLE   640
+#define HEAD            600     /* over the feet: a ledge between them hides no one */
+
+/* how far from his body he can go, and from where on it shows */
+#define LINK_RANGE      12000
+#define LINK_WARNING    10000
 
 /* a switch is worked from where Raziel would stand (its own engage
  * distance and height band, PhysObSwitchProperties), loosened for bodies
@@ -90,11 +92,10 @@ enum { NOTHING, GOES, STOPS, TURNS, PULLS };
 #define WAY_TIME        (150 * 4096)    /* 5 s of timeMult: then something is in his way */
 
 #define TURNING         0x10000000  /* mv->auxFlags: a controlled monster turns to destination.z (MON_Idle) */
-#define STAYS_AWAKE     0x80        /* flags2: also far from the camera (INSTANCE_DeactivateFarInstances) */
+#define CONTROLLED      0x4         /* mv->mvFlags (message 0x4000E) */
 #define ANIM_RUNS       0x4000000   /* mv->mvFlags, until the end of a clip (MON_AnimCallback) */
 
-static int uncut = -1;
-static Instance *possessed;
+static long possessed;      /* the monster's introUniqueID, or 0 */
 static long heldSwitch;     /* the UniqueID of a lever that has to go back, or 0 */
 static int pullSeen;        /* the scripts had a frame with its pull at the end */
 static int handsAt;         /* what the monster does at a switch */
@@ -109,23 +110,7 @@ static Position razielStood;
 static Rotation razielFacing;
 static int putBack;
 static int putBackFrames;
-static long possessedID;
 static int wasMoving;
-
-static int uncut_enabled(void)
-{
-    if (uncut < 0)
-    {
-        uncut = port_has_flag("-uncut");
-
-        if (uncut)
-        {
-            printf("[rewraithed] -uncut: possession (aim, then Feed)\n");
-        }
-    }
-
-    return uncut;
-}
 
 /* --- the February monster side --------------------------------------------- */
 
@@ -258,7 +243,7 @@ void MON_PossessedMessageHandler(Instance *instance, Message *message)
  * its enemy (Raziel, standing there) */
 int port_uncut_is_possessed(Instance *instance)
 {
-    return (instance != NULL) && (instance == possessed);
+    return (possessed != 0) && (instance->introUniqueID == possessed);
 }
 
 /* MON_Projectile (fixup): the possessed monster fires straight ahead, at
@@ -279,7 +264,7 @@ void port_uncut_fire_missile(Instance *instance, MonsterMissile *missileDef)
  * states call: 1 when the message was the possessed monster's command */
 int port_uncut_monster_message(Instance *instance, Message *message)
 {
-    if ((instance == NULL) || (instance != possessed))
+    if (!port_uncut_is_possessed(instance))
     {
         return 0;
     }
@@ -307,7 +292,11 @@ static int is_monster(Instance *instance)
  * the game until the realm changes) */
 static int is_dead(Instance *instance)
 {
-    if ((instance->flags & 0x800) || (instance->flags2 & 0x24000000))
+    /* one that only sleeps far from the camera has 0x20000000 too, and its own
+     * in 0x40000 (INSTANCE_Deactivate) */
+    int hidden = (instance->flags2 & 0x1) ? (instance->flags & 0x40000) : (instance->flags2 & 0x20000000);
+
+    if ((hidden != 0) || (instance->flags & 0x800) || (instance->flags2 & 0x4000000))
     {
         return 1;
     }
@@ -324,24 +313,35 @@ static int is_dead(Instance *instance)
     return 0;
 }
 
-/* the possessed instance is still in the game, as the same monster */
-static int still_there(Instance *instance)
+Instance *port_uncut_living_monster(long id)
 {
-    Instance *i;
+    Instance *instance = INSTANCE_Find(id);
 
-    for (i = gameTrackerX.instanceList->first; i != NULL; i = i->next)
-    {
-        if (i == instance)
-        {
-            return (i->introUniqueID == possessedID) && is_monster(i) && !is_dead(i);
-        }
-    }
+    return ((instance != NULL) && is_monster(instance) && !is_dead(instance)) ? instance : NULL;
+}
 
-    return 0;
+static long distance_to(Instance *instance)
+{
+    Position *body = &gameTrackerX.playerInstance->position;
+
+    return MATH3D_LengthXYZ(instance->position.x - body->x, instance->position.y - body->y, instance->position.z - body->z);
+}
+
+/* no wall between the bodies: the bolt does not stop at one */
+static int in_sight(Instance *instance)
+{
+    Instance *raziel = gameTrackerX.playerInstance;
+    Position from = raziel->position;
+    Position to = instance->position;
+
+    from.z += HEAD;
+    to.z += HEAD;
+
+    return !port_uncut_turel_line(STREAM_GetLevelWithID(raziel->currentStreamUnitID), &from, &to, 1);
 }
 
 /* the monster nearest the middle of the view, within range */
-static Instance *aimed_monster(void)
+Instance *port_uncut_aimed_monster(void)
 {
     Instance *raziel = gameTrackerX.playerInstance;
     Position *eye = &theCamera.core.position;
@@ -360,11 +360,10 @@ static Instance *aimed_monster(void)
             continue;
         }
 
-        distance = MATH3D_LengthXYZ(i->position.x - raziel->position.x, i->position.y - raziel->position.y,
-            i->position.z - raziel->position.z);
+        distance = distance_to(i);
         off = abs(AngleDiff(view, MATH3D_AngleFromPosToPos(eye, &i->position)));
 
-        if ((distance > POSSESS_RANGE) || (off > POSSESS_ANGLE))
+        if ((distance > POSSESS_RANGE) || (off > POSSESS_ANGLE) || !in_sight(i))
         {
             continue;
         }
@@ -379,44 +378,59 @@ static Instance *aimed_monster(void)
     return best;
 }
 
-static void possess(Instance *instance)
+int port_uncut_raziel_away(void)
 {
-    possessed = instance;
-    possessedID = instance->introUniqueID;
+    return possessed != 0;
+}
+
+void port_uncut_possess(Instance *monster)
+{
+    static Position middle = { 0, 0, 0x100 };
+
+    possessed = monster->introUniqueID;
     wasMoving = 0;
     handsAt = NOTHING;
 
     /* controlled, as a level script would make it: its AI stands aside */
-    INSTANCE_Post(instance, 0x4000E, 1);
-    CAMERA_SetInstanceFocus(&theCamera, instance);
+    INSTANCE_Post(monster, 0x4000E, 1);
+    CAMERA_SetInstanceFocus(&theCamera, monster);
 
-    /* Raziel's body is empty: no player control (as in cutscenes) */
-    gameTrackerX.playerInstance->flags |= 0x100;
+    FX_StartFField(gameTrackerX.playerInstance, 0x160, &middle, 0x80, 0x20, 0x40, SOUL_BLUE);
 
-    printf("[rewraithed] -uncut: Raziel possesses %s\n", instance->introName);
+    printf("[rewraithed] -uncut: Raziel possesses %s\n", monster->introName);
 }
 
-static void release(int alive)
+/* Raziel is in his body again, or loses the bolt */
+static void release(void)
 {
-    if (INSTANCE_Find(possessedID) == possessed)        /* also one that only left the game for a time (is_dead) */
+    Instance *monster;
+
+    port_uncut_bolt_drop();
+
+    if (possessed == 0)
     {
-        ((MonsterVars *)possessed->extraData)->auxFlags &= ~TURNING;
-        possessed->flags2 &= ~STAYS_AWAKE;
+        return;
     }
 
-    if (alive)
+    monster = INSTANCE_Find(possessed);     /* also one that only left the game for a time (is_dead) */
+
+    if ((monster != NULL) && is_monster(monster))
     {
-        INSTANCE_Post(possessed, 0, 0);
-        INSTANCE_Post(possessed, 0x4000E, 0);
+        ((MonsterVars *)monster->extraData)->auxFlags &= ~TURNING;
+        monster->flags2 &= ~STAYS_AWAKE;
+
+        if (!is_dead(monster))
+        {
+            INSTANCE_Post(monster, 0, 0);
+            INSTANCE_Post(monster, 0x4000E, 0);
+        }
     }
 
-    possessed = NULL;
+    possessed = 0;
 
-    if (gameTrackerX.playerInstance != NULL)
-    {
-        gameTrackerX.playerInstance->flags &= ~0x100;
-        CAMERA_SetInstanceFocus(&theCamera, gameTrackerX.playerInstance);
-    }
+    gameTrackerX.playerInstance->flags &= ~0x100;
+    FX_EndFField(gameTrackerX.playerInstance);
+    CAMERA_SetInstanceFocus(&theCamera, gameTrackerX.playerInstance);
 
     printf("[rewraithed] -uncut: Raziel is himself again\n");
 }
@@ -688,17 +702,18 @@ void port_uncut_cutscene(int on)
 {
     inCutscene = on;
 
-    if (on && (possessed != NULL))
+    if (on)
     {
-        printf("[rewraithed] -uncut: a cutscene starts\n");
+        if (possessed != 0)
+        {
+            razielStood = gameTrackerX.playerInstance->position;
+            razielFacing = gameTrackerX.playerInstance->rotation;
+            putBack = 1;
+        }
 
-        razielStood = gameTrackerX.playerInstance->position;
-        razielFacing = gameTrackerX.playerInstance->rotation;
-        putBack = 1;
-
-        release(1);
+        release();
     }
-    else if (!on && putBack)
+    else if (putBack)
     {
         putBack = 0;
         put_raziel_back();
@@ -708,22 +723,44 @@ void port_uncut_cutscene(int on)
     }
 }
 
+/* Raziel stands still (flag 0x100, which the end of a pause clears). The camera
+ * gets no presses and no stick to act on either. The buttons held stay as they are: the game
+ * finds presses by comparing them frame to frame. */
+static void no_controls(long *command)
+{
+    gameTrackerX.playerInstance->flags |= 0x100;
+
+    command[1] &= CMD_KEEP;
+    command[2] &= CMD_KEEP;
+    command[3] = 0;
+    command[4] = 0;
+}
+
 /* GAMEPAD_Process (fixup), once the pad has been read. Presses are found
  * here from the buttons held, as the game's own "pressed" commands are
  * changed below for Raziel. */
 void port_uncut_frame(GameTracker *gameTracker)
 {
     static long previousHeld;
+    static int told;
     long *command = gameTracker->controlCommand[0];
     long held = command[0];
     long pressed = held & ~previousHeld;
+    Instance *monster;
+    long far;
     short yaw;
 
     previousHeld = held;
 
-    if (!uncut_enabled())
+    if (!port_has_flag("-uncut"))
     {
         return;
+    }
+
+    if (!told)
+    {
+        told = 1;
+        printf("[rewraithed] -uncut: possession (aim, then Feed)\n");
     }
 
     port_cut_content_frame();
@@ -746,7 +783,7 @@ void port_uncut_frame(GameTracker *gameTracker)
 
     if (!(gameTracker->streamFlags & 0x100000))     /* the glyph menu stops the scripts */
     {
-        put_lever_back((possessed != NULL) && (held & CMD_ATTACK));
+        put_lever_back((possessed != 0) && (held & CMD_ATTACK));
     }
 
     if (inCutscene)
@@ -757,48 +794,45 @@ void port_uncut_frame(GameTracker *gameTracker)
     /* turned off on the debug menu's Cut Content page */
     if (!port_cut_possession_on())
     {
-        if (possessed != NULL)
+        release();
+        return;
+    }
+
+    if (possessed == 0)
+    {
+        switch (port_uncut_bolt_frame(held, pressed))
         {
-            release(1);
+        case BOLT_HELD:
+            /* he still aims, but Triangle would throw the bolt as the force */
+            command[1] &= ~(CMD_FEED | CMD_ATTACK | CMD_TELEKINESIS);
+            break;
+        case BOLT_THROWN:
+        case BOLT_FLIES:
+            INSTANCE_Post(gameTracker->playerInstance, 0, 4);
+            no_controls(command);
+            break;
         }
 
         return;
     }
 
-    if (possessed == NULL)
+    monster = port_uncut_living_monster(possessed);
+    far = (monster != NULL) ? distance_to(monster) : 0;
+
+    /* a loaded game can have a monster with the same number */
+    if ((monster == NULL) || !(((MonsterVars *)monster->extraData)->mvFlags & CONTROLLED) || (far > LINK_RANGE) || (pressed & CMD_FEED))
     {
-        /* aiming, Feed: possession */
-        if (((held & CMD_AIM) == CMD_AIM) && (pressed & CMD_FEED))
-        {
-            Instance *target = aimed_monster();
-
-            if (target != NULL)
-            {
-                possess(target);
-
-                /* the press is not Raziel's */
-                command[1] &= ~CMD_FEED;
-            }
-        }
-
-        return;
-    }
-
-    if (!still_there(possessed))
-    {
-        printf("[rewraithed] -uncut: %s is dead or gone\n", possessed->introName);
-        release(0);
-        return;
-    }
-
-    if (pressed & CMD_FEED)
-    {
-        release(1);
+        release();
         command[1] &= ~CMD_FEED;
         return;
     }
 
-    possessed->flags2 |= STAYS_AWAKE;       /* a script's camera can be far from him */
+    if ((far > LINK_WARNING) && (gameTracker->gameFramePassed != 0) && (monster->matrix != NULL))
+    {
+        FX_MakeSoulDust(monster, 1);
+    }
+
+    monster->flags2 |= STAYS_AWAKE;         /* a script's camera can be far from him */
 
     /* Without his controls he does not hear that nothing is pushed, and runs
      * on. The 4 is for StateHandlerMove, which waits while a key is held. */
@@ -807,40 +841,34 @@ void port_uncut_frame(GameTracker *gameTracker)
     /* a script's camera ends on Raziel (CAMERA_RestoreMode) */
     if ((theCamera.mode != 5) && (theCamera.focusInstance == gameTracker->playerInstance))
     {
-        CAMERA_SetInstanceFocus(&theCamera, possessed);
+        CAMERA_SetInstanceFocus(&theCamera, monster);
     }
 
-    if (hands_at_switch(possessed))
+    if (hands_at_switch(monster))
     {
         pressed = 0;
     }
     else if (pushed_direction(command, &yaw))
     {
-        send_monster(possessed, yaw, (held & CMD_STEALTH) != 0);
+        send_monster(monster, yaw, (held & CMD_STEALTH) != 0);
         wasMoving = 1;
     }
     else if (wasMoving)
     {
-        INSTANCE_Post(possessed, 0, 0);
+        INSTANCE_Post(monster, 0, 0);
         wasMoving = 0;
     }
 
     /* Attack by a switch works it; anywhere else, attacks */
-    if ((pressed & CMD_ATTACK) && !work_switch(possessed))
+    if ((pressed & CMD_ATTACK) && !work_switch(monster))
     {
-        INSTANCE_Post(possessed, (int)0x80000000, 0);
+        INSTANCE_Post(monster, (int)0x80000000, 0);
     }
 
     if (pressed & CMD_TELEKINESIS)
     {
-        INSTANCE_Post(possessed, (int)0x80000020, 0);
+        INSTANCE_Post(monster, (int)0x80000020, 0);
     }
 
-    /* Raziel stands still (flag 0x100 above); the camera is left no
-     * presses, nor the stick, to act on either. The buttons held stay as
-     * they are: the game finds presses by comparing them frame to frame. */
-    command[1] &= CMD_KEEP;
-    command[2] &= CMD_KEEP;
-    command[3] = 0;
-    command[4] = 0;
+    no_controls(command);
 }

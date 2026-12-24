@@ -15,6 +15,7 @@
  * CollideReaverProjectile (REAVER.c) (fixups).
  */
 #include "uncut_turel.h"
+#include "uncut_force.h"
 #include "Game/CAMERA.h"
 #include "Game/COLLIDE.h"
 #include "Game/FX.h"
@@ -370,40 +371,6 @@ static int break_pillar(Level *level, int bspID)
 static int in_flight(Instance *instance)
 {
     return (((PhysObData *)instance->extraData)->Mode & 0x10) != 0;
-}
-
-/* The Reaver draws it in, as AbsorbPhysOb */
-static void absorb_missile(Instance *instance, Instance *Force)
-{
-    PhysObData *Data;
-    PhysObWeaponAttributes *weapon;
-
-    if (in_flight(instance) == 0)
-    {
-        return;
-    }
-
-    weapon = PhysObGetWeapon(instance);
-
-    COLLIDE_SegmentCollisionOff(instance, weapon->LeftHandSphere);
-    COLLIDE_SegmentCollisionOff(instance, weapon->RightHandSphere);
-    COLLIDE_SegmentCollisionOff(instance, weapon->ThrowSphere);
-
-    Data = (PhysObData *)instance->extraData;
-
-    /* ExecuteGravitate draws it to Force and scales it down to nothing. Its
-     * own speed would take it off that line. */
-    Data->Mode = (Data->Mode & ~0x10) | 0x24000;
-
-    stop(instance);
-
-    Data->Force = Force;
-
-    Data->LinkNode = 0;
-
-    /* one step a frame */
-    Data->Steps = PULL_TIME / gameTrackerX.timeMult;
-    Data->Step = 0;
 }
 
 /* SoulReaverPost gives a bolt the look of its Reaver's type and 2 more */
@@ -894,7 +861,11 @@ static void missile_collide(Instance *instance, GameTracker *gameTracker)
     if ((on_raziel(collideInfo) != 0) && (reaver != NULL) && (INSTANCE_Query(reaver, 1) == 0x20000) &&
         (((ReaverData *)reaver->extraData)->ReaverChargeTime != 0))
     {
-        absorb_missile(instance, reaver);
+        if (in_flight(instance) != 0)
+        {
+            port_uncut_absorb(instance, PULL_TIME, reaver, 0);
+        }
+
         return;
     }
 
