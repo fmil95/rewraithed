@@ -1789,6 +1789,12 @@ game_fixup(Game/PHYSICS.c
     FIND    "    // garbage code for reordering\n    if (freeSpot != 0)\n    {\n        temp = -temp;\n    }\n\n"
     REPLACE "")
 
+# COLLIDE_FindCollisionFaceNormal kept a face's normal (6 bytes) in a pointer
+# (4 bytes), overwriting the variable next to it.
+game_fixup(Game/COLLIDE.c
+    FIND    "        SVECTOR *lNormal; \n        Instance *inst1;\n"
+    REPLACE "        SVECTOR lNormal;\n        Instance *inst1;\n")
+
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     include("${PORT_DIR}/linux/fixups.cmake")
 endif()
