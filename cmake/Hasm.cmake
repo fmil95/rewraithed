@@ -77,6 +77,15 @@ endif()
 string(REPLACE "${_terrain_light_anchor}"
     "  .L8002711C:\n${_terrain_light_hook}\n${_terrain_light_draw}"
     _hasm1_text "${_hasm1_text}")
+
+# PGXP follows `lwc2` from the vertex pool to the GTE. The assembly loads the third
+# corner of a model's face through a CPU register, where PGXP cannot follow it.
+set(_model_corner "    mtc2       $t7, $14\n")
+string(FIND "${_hasm1_text}" "${_model_corner}" _model_corner_pos)
+if(_model_corner_pos EQUAL -1)
+    message(FATAL_ERROR "Could not locate the model corner in HASM_1.s")
+endif()
+string(REPLACE "${_model_corner}" "    lwc2       $14, 0x0($t1)\n" _hasm1_text "${_hasm1_text}")
 set(_hasm1_patched "${CMAKE_CURRENT_BINARY_DIR}/generated/HASM_1.s")
 file(CONFIGURE OUTPUT "${_hasm1_patched}" CONTENT "${_hasm1_text}" @ONLY)
 
@@ -188,3 +197,4 @@ else()
 endif()
 
 add_library(rewraithed_hasm STATIC "${HASM_OUTPUT}" ${LIBGTE_OUTPUT})
+target_link_libraries(rewraithed_hasm PUBLIC psycross)

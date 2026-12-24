@@ -140,4 +140,11 @@ if(TARGET rewraithed-jly14)
     game_regression(arithmetic native/arithmetic.c "SOUL" SOURCES "${LINUX_DIR}/src/startup.c")
     game_regression(audio_sequencer native/audio_arithmetic.c "AADLIB;AADSEQEV;AADSQCMD;AADSFX;AADVOICE;MATH3D"
         SOURCES "${PORT_DIR}/src/spu.c" "${LINUX_DIR}/src/startup.c")
+
+    # C++, with PsyCross's headers. They conflict with the game's
+    add_library(pgxp_test OBJECT native/pgxp.cpp)
+    target_compile_options(pgxp_test PRIVATE -UNDEBUG)
+    target_include_directories(pgxp_test PRIVATE "${PORT_DIR}/include")
+    target_link_libraries(pgxp_test PRIVATE psycross)
+    game_regression(pgxp native/pgxp_clip.c "DRAW" SOURCES $<TARGET_OBJECTS:pgxp_test> HASM PARTIAL)
 endif()

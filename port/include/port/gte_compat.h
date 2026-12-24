@@ -8,6 +8,8 @@
 #ifndef REWRAITHED_GTE_COMPAT_H
 #define REWRAITHED_GTE_COMPAT_H
 
+#include "port/pgxp.h"
+
 #define PORT_U32(p, off) (*(unsigned int *)((char *)(p) + (off)))
 #define PORT_U16(p, off) (*(unsigned short *)((char *)(p) + (off)))
 #define PORT_S16(p, off) (*(short *)((char *)(p) + (off)))
@@ -116,12 +118,24 @@
 /* swc2 $25 */
 #define gte_stlvnl0(r0) (PORT_U32(r0, 0) = MFC2(25))
 
-/* swc2 $12 / $13 to two addresses */
-#define gte_stsxy01(r0, r1)                      \
-    {                                            \
-        PORT_U32(r0, 0) = MFC2(12);              \
-        PORT_U32(r1, 0) = MFC2(13);              \
+/* swc2 $12-$14, the screen positions. PGXP follows them (port/pgxp.h) */
+#define PORT_STSXY(r0, reg)                              \
+    {                                                    \
+        PORT_U32(r0, 0) = MFC2(reg);                     \
+        port_pgxp_store((unsigned int)(r0), reg);        \
     }
+
+#undef gte_stsxy
+#undef gte_stsxy0
+#undef gte_stsxy1
+#undef gte_stsxy2
+#undef gte_stsxy3
+#define gte_stsxy(r0)  PORT_STSXY(r0, 14)
+#define gte_stsxy0(r0) PORT_STSXY(r0, 12)
+#define gte_stsxy1(r0) PORT_STSXY(r0, 13)
+#define gte_stsxy2(r0) PORT_STSXY(r0, 14)
+#define gte_stsxy01(r0, r1)    { PORT_STSXY(r0, 12) PORT_STSXY(r1, 13) }
+#define gte_stsxy3(r0, r1, r2) { PORT_STSXY(r0, 12) PORT_STSXY(r1, 13) PORT_STSXY(r2, 14) }
 
 /* swc2 vertex register pairs */
 #define gte_stv0(r0) { PORT_U32(r0, 0) = MFC2(0); PORT_U32(r0, 4) = MFC2(1); }

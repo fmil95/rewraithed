@@ -370,9 +370,9 @@ static void build_ui(HWND hwnd)
         L"How 3D textures are drawn. Off keeps the sharp pixels of the PlayStation, Bilinear smooths them.");
     y += 36;
     yes_no_row(hwnd, L"Use PGXP", 24, y, 96, 124, ID_PGXP_YES,
-        L"EXPERIMENTAL: may cause visual artifacts. "
         L"Places 3D geometry with sub-pixel precision instead of snapping it to whole PlayStation pixels, "
-        L"which reduces the wobbling of polygons as they move.");
+        L"so polygons no longer wobble as they move, and keeps textures straight in perspective. "
+        L"F7 switches it in the game.");
     y += 36;
     combo_row(hwnd, L"Antialiasing", 24, y, 96, 124, 176, ID_AA,
         L"Smooths the jagged edges of polygons. Higher values look smoother but need a faster graphics card.");
@@ -985,25 +985,14 @@ static int play(void)
         return 0;
     }
 
-    /* the experimental options: the player confirms */
-    if (settings.pgxp || settings.dcModels)
+    /* an experimental option: the player confirms */
+    if (settings.dcModels && (MessageBoxW(main_window,
+        L"\"Use DC Models\" is on.\n\nThis feature is still EXPERIMENTAL: it may cause visual artifacts or change how the "
+        L"game plays in ways it shouldn't, and is not recommended for a first run.\n\n"
+        L"Do you want to play with it on anyway?",
+        L"Experimental Features", MB_ICONWARNING | MB_YESNO | MB_DEFBUTTON2) != IDYES))
     {
-        wchar_t text[700];
-        const wchar_t *which = (settings.pgxp && settings.dcModels) ? L"\"Use PGXP\" and \"Use DC Models\" are" :
-            (settings.pgxp ? L"\"Use PGXP\" is" : L"\"Use DC Models\" is");
-        int both = settings.pgxp && settings.dcModels;
-
-        swprintf(text, 700,
-            L"%s on.\n\n%s still EXPERIMENTAL: %s may cause visual artifacts or change how the game plays "
-            L"in ways it shouldn't, and %s not recommended for a first run.\n\n"
-            L"Do you want to play with %s on anyway?",
-            which, both ? L"Both features are" : L"This feature is", both ? L"they" : L"it", both ? L"are" : L"is",
-            both ? L"them" : L"it");
-
-        if (MessageBoxW(main_window, text, L"Experimental Features", MB_ICONWARNING | MB_YESNO | MB_DEFBUTTON2) != IDYES)
-        {
-            return 0;
-        }
+        return 0;
     }
 
     /* signed in to RetroAchievements, with something on that keeps the

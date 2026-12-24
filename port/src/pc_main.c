@@ -11,6 +11,7 @@
 #include "proto_disc.h"
 #include "lost_levels.h"
 #include "port/gpu_hooks.h"
+#include "port/pgxp.h"
 
 extern void PsyX_CDFS_Init(const char *imageFileName, int track, int sectorSize);
 
@@ -40,7 +41,6 @@ extern void PsyX_PortSetFullscreenMode(int width, int height, int refresh);
 /* PsyCross */
 extern int g_cfg_swapInterval;
 extern int g_cfg_bilinearFiltering;
-extern int g_port_pgxp;     /* port/psycross: PGXP */
 extern int g_port_alt_keys[BIND_COUNT];     /* port/psycross: input */
 extern int g_port_mouse[MOUSE_COUNT];
 extern int g_port_joystick;                 /* PsyX_pad.cpp (fixup) */

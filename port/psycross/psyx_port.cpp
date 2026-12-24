@@ -1261,86 +1261,6 @@ static void store_fbo_to_vram(GLuint srcFbo, int srcW, int srcH, int x, int y, i
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, drawFbo);
 }
 
-/* --- PGXP -------------------------------------------------------------------
- * The GTE rounds each projected vertex down to whole PSX pixels, which makes
- * geometry wobble and snap, more visibly the higher the resolution. With
- * PGXP on, the GTE (fixup in PsyX_GTE.cpp) also stores the exact position,
- * keyed by the integer screen X/Y it wrote. A polygon whose vertices carry
- * those X/Y gets the exact positions back when it is drawn (fixups in
- * PsyX_GPU.cpp): the whole pixels in x/y, the fraction in 1/128 pixel in the
- * vertex's two spare bytes, added in the vertex shader. A key that another
- * vertex shares is off by under a pixel at worst, and a polygon needs two
- * vertices found, so 2D polygons that happen to sit on a projected vertex
- * stay as they are. */
-int g_port_pgxp;    /* set by port/src/pc_main.c from the PGXP setting */
-
-/* Edges first (DrawAllSplits, PsyX_GPU.cpp): with PGXP, where the renderer
- * split a polygon near the camera, the split side's edge has an extra
- * corner the unsplit neighbour's edge lacks (a T-junction). At exact
- * positions the two sides then cross the odd pixel centre differently, and
- * the background, the fog colour, showed through: dotted lines along
- * edges. Each frame's opaque polygons are first drawn as their edges, then
- * as usual over them; a pixel no polygon covers keeps an edge's colour.
- * Only the polygons PGXP placed are drawn as edges (PsyX_PortEdgesVertices):
- * 2D ones, such as the font's letters, would show texels from beside them
- * along their borders. */
-int PsyX_PortEdgesFirst(void)
-{
-    return g_port_pgxp;
-}
-
-void PsyX_PortLineMode(int lines)
-{
-    glPolygonMode(GL_FRONT_AND_BACK, lines ? GL_LINE : GL_FILL);
-}
-
-/* The vertices for the edges pass: those of polygons PGXP did not place
- * (no mark, PsyX_PortPgxpApply) moved far off screen, where nothing of
- * them is drawn. DrawAllSplits uploads the frame's own vertices again
- * after the pass. */
-void PsyX_PortEdgesVertices(const GrVertex *vertices, int count)
-{
-    static GrVertex *copy;
-    static int copySize;
-    int i;
-
-    if (count > copySize)
-    {
-        free(copy);
-        copy = (GrVertex *)malloc(sizeof(GrVertex) * count);
-        copySize = (copy != NULL) ? count : 0;
-    }
-
-    if (copy == NULL)
-    {
-        GR_UpdateVertexBuffer(vertices, count);
-        return;
-    }
-
-    memcpy(copy, vertices, sizeof(GrVertex) * count);
-
-    for (i = 0; i + 2 < count; i += 3)
-    {
-        if ((copy[i]._p0 >= 0) && (copy[i + 1]._p0 >= 0) && (copy[i + 2]._p0 >= 0))
-        {
-            copy[i].x = copy[i + 1].x = copy[i + 2].x = -30000;
-            copy[i].y = copy[i + 1].y = copy[i + 2].y = -30000;
-        }
-    }
-
-    GR_UpdateVertexBuffer(copy, count);
-}
-
-typedef struct
-{
-    unsigned int key;
-    unsigned int frame;
-    float x, y;
-} PortPgxpEntry;
-
-static PortPgxpEntry pgxp_cache[1 << 16];
-static unsigned int pgxp_frame = 1;
-
 /* REWRAITHED_PACELOG: how long each picture stayed up (the time between one
  * swap returning and the next), every 300 pictures, in display refreshes
  * of the window's display */
@@ -1419,8 +1339,6 @@ void PsyX_PortBeforeSwap(void)
         g_port_keep_frame = 0;
         keep_shown_frame();
     }
-
-    pgxp_frame++;
 
     if (!screenshotPending)
     {
@@ -1505,83 +1423,6 @@ void PsyX_PortSetDitherScale(int onScreen)
     if (loc >= 0)
     {
         glUniform1f(loc, scale);
-    }
-}
-
-static unsigned int pgxp_slot(unsigned int key)
-{
-    return (key * 2654435761u) >> 16;
-}
-
-void PsyX_PortPgxpStore(unsigned int sxy, double x, double y)
-{
-    PortPgxpEntry *e;
-    short sx = (short)(sxy & 0xFFFF);
-    short sy = (short)(sxy >> 16);
-
-    /* clamped by the GTE: the integer position is not the exact one */
-    if ((x < sx - 0.5) || (x >= sx + 2.0) || (y < sy - 0.5) || (y >= sy + 2.0))
-    {
-        return;
-    }
-
-    e = &pgxp_cache[pgxp_slot(sxy)];
-    e->key = sxy;
-    e->frame = pgxp_frame;
-    e->x = (float)x;
-    e->y = (float)y;
-}
-
-void PsyX_PortPgxpApply(GrVertex *vertex, short **pts, int count)
-{
-    const PortPgxpEntry *found[4];
-    int hits = 0;
-    int i;
-
-    if (!g_port_pgxp)
-    {
-        return;
-    }
-
-    for (i = 0; i < count; i++)
-    {
-        unsigned int key = (unsigned short)pts[i][0] | ((unsigned int)(unsigned short)pts[i][1] << 16);
-        const PortPgxpEntry *e = &pgxp_cache[pgxp_slot(key)];
-
-        /* stored this frame or the one before (drawn a frame later) */
-        found[i] = ((e->key == key) && (pgxp_frame - e->frame <= 1)) ? e : NULL;
-        hits += (found[i] != NULL);
-    }
-
-
-    if (hits < 2)
-    {
-        return;
-    }
-
-    for (i = 0; i < count; i++)
-    {
-        float dx, dy;
-        int ix, iy;
-
-        /* every vertex of the polygon is marked as PGXP's (the x fraction
-         * stored as -1 - fraction): the edges pass draws only these */
-        if (found[i] == NULL)
-        {
-            vertex[i]._p0 = -1;
-            vertex[i]._p1 = 0;
-            continue;
-        }
-
-        dx = found[i]->x - pts[i][0];
-        dy = found[i]->y - pts[i][1];
-        ix = (int)floorf(dx);
-        iy = (int)floorf(dy);
-
-        vertex[i].x += ix;
-        vertex[i].y += iy;
-        vertex[i]._p0 = (char)(-1 - (int)((dx - ix) * 127.0f));
-        vertex[i]._p1 = (char)((dy - iy) * 127.0f);
     }
 }
 

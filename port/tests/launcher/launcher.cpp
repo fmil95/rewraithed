@@ -86,6 +86,7 @@ static void drive()
         step = 1;
         press(option(main, "VSync", "No"), "VSync No");
         check(saved("VSync=No"), "VSync=No saved");
+        check(saved("PGXP=Yes"), "PGXP is on by default");
         press(button(main, "QoLs"), "QoLs button"); /* returns once that window closes */
         check(saved("FireReaverLight=No"), "FireReaverLight=No saved");
         step = 2;

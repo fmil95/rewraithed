@@ -87,7 +87,7 @@ void port_settings_defaults(PortSettings *s)
     s->focusWindow = 1;
     s->pillarbox = 1;
     s->filtering = 0;
-    s->pgxp = 0;
+    s->pgxp = 1;
     s->antialiasing = 0;
 
     s->gameVersion = GAME_RETAIL;

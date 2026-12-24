@@ -29,9 +29,9 @@
 
 #include "settings.h"
 #include "port/gpu_hooks.h"
+#include "port/pgxp.h"
 
 extern int g_cfg_swapInterval;              /* PsyCross: VSync */
-extern int g_port_pgxp;                     /* port/psycross/psyx_port.cpp */
 extern int g_cfg_pillarbox;
 extern int g_cfg_dithering;
 

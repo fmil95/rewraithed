@@ -494,34 +494,49 @@ game_fixup(Game/DEBUG.c
     FIND    "DebugMenuLine debugSoundMenu[0];"
     REPLACE "DebugMenuLine debugSoundMenu[1];")
 
-# PGXP (launcher setting): the GTE keeps the sub-pixel screen position of
-# each vertex it projects, keyed by the integer position it writes, and
-# polygons drawn with those positions get them back (port/psycross).
+# PGXP (port/psycross/pgxp.cpp). port_pgxp_project gets each vertex that the
+# GTE projects. port_pgxp_vertex gets each polygon corner.
 psycross_fixup(gte/PsyX_GTE.cpp
-    FIND    "\tC2_SY2 = Lm_G2(F((long long)C2_OFY + ((long long)C2_IR2 * h_over_sz3)) >> 16);\n"
-    REPLACE "\tC2_SY2 = Lm_G2(F((long long)C2_OFY + ((long long)C2_IR2 * h_over_sz3)) >> 16);\n\n\tif (g_port_pgxp)\n\t{\n\t\tconst double unit = m_sf ? 4096.0 : 1.0;\n\t\tdouble ir1 = (double)(((long long)C2_TRX << 12) + (long long)C2_R11 * VX(idx) + (long long)C2_R12 * VY(idx) + (long long)C2_R13 * VZ(idx)) / unit;\n\t\tdouble ir2 = (double)(((long long)C2_TRY << 12) + (long long)C2_R21 * VX(idx) + (long long)C2_R22 * VY(idx) + (long long)C2_R23 * VZ(idx)) / unit;\n\n\t\tPsyX_PortPgxpStore((unsigned int)C2_SXY2, ((double)C2_OFX + ir1 * h_over_sz3) / 65536.0, ((double)C2_OFY + ir2 * h_over_sz3) / 65536.0);\n\t}\n")
-
-psycross_fixup(gte/PsyX_GTE.cpp
-    FIND    "int GTE_RotTransPers(int idx, int lm)\n"
-    REPLACE "extern \"C\" int g_port_pgxp;\nextern \"C\" void PsyX_PortPgxpStore(unsigned int sxy, double x, double y);\n\nint GTE_RotTransPers(int idx, int lm)\n")
+    FIND    "\treturn h_over_sz3;\n"
+    REPLACE "\tvoid port_pgxp_project(int vx, int vy, int vz);\n\tport_pgxp_project(VX(idx), VY(idx), VZ(idx));\n\n\treturn h_over_sz3;\n")
 
 psycross_fixup(gpu/PsyX_GPU.cpp
-    FIND    "\tApplyVertexPGXP(&vertex[0], p0, ofsX, ofsY, gteidx, -2);\n"
-    REPLACE "\t{\n\t\tVERTTYPE* pts[3] = { p0, p1, p2 };\n\n\t\tPsyX_PortPgxpApply(vertex, pts, 3);\n\t}\n\n\tApplyVertexPGXP(&vertex[0], p0, ofsX, ofsY, gteidx, -2);\n")
+    FIND    "inline void ApplyVertexPGXP(GrVertex* v, VERTTYPE* p, float ofsX, float ofsY, ushort gteidx, int lookupOfs)\n{\n"
+    REPLACE "#include \"port/pgxp.h\"\n\ninline void ApplyVertexPGXP(GrVertex* v, VERTTYPE* p, float ofsX, float ofsY, ushort gteidx, int lookupOfs)\n{\n\tport_pgxp_vertex(&v->_p0, p, ofsX, ofsY);\n")
 
+# PGXP: the terrain's near clip makes corners without the GTE, and swaps the
+# last two of a quad. port_pgxp_clip and port_pgxp_swap follow them.
+game_fixup(Game/DRAW.c
+    FIND    "            ((short *)ptr)[3] = y;\n            }\n"
+    REPLACE "            ((short *)ptr)[3] = y;\n            }\n\n            port_pgxp_clip(&ptr[1], n, &vertex0->vx, &vertex1->vx, &vertex2->vx);\n")
+
+game_fixup(Game/DRAW.c
+    FIND    "        *(long *)&prim->x3 = temp2;\n"
+    REPLACE "        *(long *)&prim->x3 = temp2;\n        port_pgxp_swap(&prim->x2, &prim->x3);\n")
+
+# PGXP: port_pgxp_pass decides the passes over the polygons. There is one with
+# PGXP off, and the edges of the opaque polygons come first with it on.
 psycross_fixup(gpu/PsyX_GPU.cpp
-    FIND    "\tApplyVertexPGXP(&vertex[0], p0, ofsX, ofsY, gteidx, -3);\n"
-    REPLACE "\t{\n\t\tVERTTYPE* pts[4] = { p0, p1, p2, p3 };\n\n\t\tPsyX_PortPgxpApply(vertex, pts, 4);\n\t}\n\n\tApplyVertexPGXP(&vertex[0], p0, ofsX, ofsY, gteidx, -3);\n")
+    FIND    "\tfor (int i = 1; i <= g_splitIndex; i++)\n\t\tDrawSplit(g_splits[i]);\n"
+    REPLACE "\tint draw;\n\n\tfor (int pass = 0; (draw = port_pgxp_pass(pass, g_vertexBuffer, g_vertexIndex)) != 0; pass++)\n\t{\n\t\tfor (int i = 1; i <= g_splitIndex; i++)\n\t\t{\n\t\t\tif ((draw != PORT_PGXP_OPAQUE) || (g_splits[i].blendMode == BM_NONE))\n\t\t\t\tDrawSplit(g_splits[i]);\n\t\t}\n\t}\n")
 
-psycross_fixup(gpu/PsyX_GPU.cpp
-    FIND    "void MakeVertexTriangle(GrVertex* vertex, VERTTYPE* p0, VERTTYPE* p1, VERTTYPE* p2, ushort gteidx)\n"
-    REPLACE "extern \"C\" void PsyX_PortPgxpApply(GrVertex* vertex, VERTTYPE** pts, int count);\n\nvoid MakeVertexTriangle(GrVertex* vertex, VERTTYPE* p0, VERTTYPE* p1, VERTTYPE* p2, ushort gteidx)\n")
+# PGXP: a slot for each shader input. The linker gives an input without one
+# any free number, and the vertex buffer then feeds the wrong slot.
+psycross_fixup(render/PsyX_render.cpp
+    FIND    "\tglBindAttribLocation(program, a_color, \"a_color\");\n"
+    REPLACE "\tglBindAttribLocation(program, a_color, \"a_color\");\n\tglBindAttribLocation(program, a_extra, \"a_extra\");\n\tglBindAttribLocation(program, a_zw, \"a_zw\");\n")
 
-# the fraction (in 1/128 pixel) is in the vertex's two spare bytes, a_extra.zw;
-# x as -1 - fraction on polygons PGXP placed (a mark for the edges pass)
+# PGXP: the texture page and palette are the same at all corners. Perspective
+# interpolation gives them a rounding error, so they do not interpolate.
+psycross_fixup(render/PsyX_render.cpp
+    FIND    "\tvarying vec4 v_page_clut;\n"
+    REPLACE "\tflat varying vec4 v_page_clut;\n")
+
+# PGXP: `a_zw` is the exact position times the depth, then the depth. A depth of
+# 0 is no exact position.
 psycross_fixup(render/PsyX_render.cpp
     FIND    "\"\tgl_Position = Projection * vec4(a_position.xy, 0.0, 1.0);\\n\""
-    REPLACE "\"\tgl_Position = Projection * vec4(a_position.xy + vec2(a_extra.z < 0.0 ? -1.0 - a_extra.z : a_extra.z, a_extra.w) / 128.0, 0.0, 1.0);\\n\"")
+    REPLACE "\"\tgl_Position = Projection * (a_zw.z > 0.0 ? vec4(a_zw.xy, 0.0, a_zw.z) : vec4(a_position.xy, 0.0, 1.0));\\n\"")
 
 # Alternate keys, the mouse and the debug menu key (port/psycross), on top
 # of the keyboard.
@@ -1301,18 +1316,6 @@ psycross_fixup(render/PsyX_render.cpp
 game_fixup(Game/DRAW.c
     FIND    "            gte_stotz(&otz);\n\n            if ((otz >= 64) && (otz < 3072))\n            {\n                gte_stsxy3(&sg3->x0, &sg3->x1, &sg3->x2);"
     REPLACE "            gte_stotz(&otz);\n\n            {\n                long z0, z1, z2;\n                long centreOtz;\n\n                gte_stsz3(&z0, &z1, &z2);\n\n                if ((z0 + z1 + z2) > 0)\n                {\n                    centreOtz = (otz * 3 * z0) / (z0 + z1 + z2);\n\n                    if (otz > centreOtz)\n                    {\n                        otz = centreOtz;\n                    }\n                }\n            }\n\n            if ((otz >= 64) && (otz < 3072))\n            {\n                gte_stsxy3(&sg3->x0, &sg3->x1, &sg3->x2);")
-
-# Seams with PGXP: each frame's opaque polygons are drawn as their edges
-# before being drawn as usual (port/psycross/psyx_port.cpp,
-# PsyX_PortEdgesFirst), so a pixel left between the two sides of a
-# T-junction shows the neighbouring edge, not the fog colour behind.
-psycross_fixup(gpu/PsyX_GPU.cpp
-    FIND    "\tfor (int i = 1; i <= g_splitIndex; i++)\n\t\tDrawSplit(g_splits[i]);\n"
-    REPLACE "\tif (PsyX_PortEdgesFirst())\n\t{\n\t\tPsyX_PortEdgesVertices(g_vertexBuffer, g_vertexIndex);\n\t\tPsyX_PortLineMode(1);\n\n\t\tfor (int i = 1; i <= g_splitIndex; i++)\n\t\t{\n\t\t\tif (g_splits[i].blendMode == BM_NONE)\n\t\t\t\tDrawSplit(g_splits[i]);\n\t\t}\n\n\t\tPsyX_PortLineMode(0);\n\t\tGR_UpdateVertexBuffer(g_vertexBuffer, g_vertexIndex);\n\t}\n\n\tfor (int i = 1; i <= g_splitIndex; i++)\n\t\tDrawSplit(g_splits[i]);\n")
-
-psycross_fixup(gpu/PsyX_GPU.cpp
-    FIND    "void DrawAllSplits()\n{\n"
-    REPLACE "extern \"C\" int PsyX_PortEdgesFirst(void);\nextern \"C\" void PsyX_PortLineMode(int lines);\nextern \"C\" void PsyX_PortEdgesVertices(const GrVertex* vertices, int count);\n\nvoid DrawAllSplits()\n{\n")
 
 # QoLs: "Disable respawning enemies in block puzzles" (port/src/qol.c) marks
 # the Zephonim (wallcr) of cathy13, cathy59 and cathy60 as not respawning.

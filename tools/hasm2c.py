@@ -12,6 +12,8 @@ instruction stream on an emulated register file:
     computed jumps through tables of code labels are reproduced;
   * GTE instructions go to the PsyCross software GTE (MTC2/MFC2/CTC2/CFC2,
     doCOP2), using the encodings from soul-re's include/gte_macros.s;
+  * a screen position that moves between the GTE (SXY0-2) and memory is
+    reported to PGXP (port_pgxp_store, port_pgxp_load);
   * addresses are real 32-bit pointers (the port is a 32-bit build) and the
     scratchpad is mapped at 0x1F800000, so absolute scratchpad addresses work.
 
@@ -35,6 +37,7 @@ LOADS = {'lw', 'lh', 'lhu', 'lb', 'lbu'}
 STORES = {'sw', 'sh', 'sb'}
 BRANCHES = {'b', 'beq', 'bne', 'beqz', 'bnez', 'bgez', 'bltz', 'bgtz', 'blez'}
 JUMPS = {'j', 'jal', 'jr', 'jalr'}
+SXY = {12, 13, 14}  # GTE registers with a screen position
 
 
 class Insn:
@@ -135,6 +138,7 @@ class Gen:
         self.externs = externs
         self.symbols = set()
         self.code_labels = {}  # global code label (glabel) -> id
+        self.sxy = {}  # register -> the SXY register that mfc2 last put in it
         self.out = []
 
     # --- operands ---------------------------------------------------------
@@ -239,6 +243,11 @@ class Gen:
             return {self.reg(a[0])}
         return set()
 
+    def pgxp(self, what, mem, reg):
+        """The call that reports a screen position to PGXP. The register of a `sw`
+        can have another value by then: port_pgxp_vertex compares the word."""
+        return ' port_pgxp_%s(%s, %d);' % (what, self.mem(mem), reg) if reg in SXY else ''
+
     # --- instruction translation -------------------------------------------
     def stmt(self, ins):
         """C statement for a non-control-flow instruction."""
@@ -333,7 +342,7 @@ class Gen:
             # unaligned word access, little-endian R3000
             return 'hasm_%s(%d, %s);' % (op, self.reg(a[0]), self.mem(a[1]))
         if op == 'sw':
-            return 'MEM32(%s) = %s;' % (self.mem(a[1]), R(a[0]))
+            return 'MEM32(%s) = %s;' % (self.mem(a[1]), R(a[0])) + self.pgxp('store', a[1], self.sxy.get(self.reg(a[0])))
         if op == 'sh':
             return 'MEM16(%s) = (u16)%s;' % (self.mem(a[1]), R(a[0]))
         if op == 'sb':
@@ -343,13 +352,15 @@ class Gen:
         if op == 'ctc2':
             return 'CTC2(%s, %d);' % (R(a[0]), self.reg(a[1]))
         if op == 'mfc2':
+            if self.reg(a[1]) in SXY:
+                self.sxy[self.reg(a[0])] = self.reg(a[1])
             return w(a[0], 'MFC2(%d)' % self.reg(a[1]))
         if op == 'cfc2':
             return w(a[0], 'CFC2(%d)' % self.reg(a[1]))
         if op == 'lwc2':
-            return 'MTC2(LD32(%s), %d);' % (self.mem(a[1]), self.reg(a[0]))
+            return 'MTC2(LD32(%s), %d);' % (self.mem(a[1]), self.reg(a[0])) + self.pgxp('load', a[1], self.reg(a[0]))
         if op == 'swc2':
-            return 'MEM32(%s) = MFC2(%d);' % (self.mem(a[1]), self.reg(a[0]))
+            return 'MEM32(%s) = MFC2(%d);' % (self.mem(a[1]), self.reg(a[0])) + self.pgxp('store', a[1], self.reg(a[0]))
         raise ValueError('unsupported instruction: ' + ins.line)
 
     def cond(self, ins):
@@ -423,6 +434,7 @@ class Gen:
 
     def emit_body(self, body, local_globals):
         out = self.out
+        self.sxy = {}
         i = 0
         n = len(body)
         while i < n:
@@ -570,6 +582,8 @@ extern void CTC2(unsigned int value, int reg);
 extern unsigned int MFC2(int reg);
 extern unsigned int CFC2(int reg);
 extern int doCOP2(int op);
+extern void port_pgxp_store(unsigned int address, int reg);
+extern void port_pgxp_load(unsigned int address, int reg);
 
 #define MEM32(a)  (*(u32 *)(uintptr_t)(a))
 #define MEM16(a)  (*(u16 *)(uintptr_t)(a))
