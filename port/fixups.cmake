@@ -1771,6 +1771,15 @@ game_fixup(Game/RAZIEL/SENSES.c
     FIND    "                    if ((Ptr->xyDistance < 525) && ((Ptr->zDelta > -256) && (Ptr->zDelta < 256))"
     REPLACE "                    extern int port_uncut_ramp_reach(Instance *block);\n\n                    if ((Ptr->xyDistance < 525) && ((Ptr->zDelta > -256) && (Ptr->zDelta < port_uncut_ramp_reach(Ptr->instance)))")
 
+# A push block that overlaps what it stands on by a unit was thrown through the
+# floor at the end of a shift to the spectral realm (city20, the stacked
+# blocks): its distance to the ground, -1, was divided by timeMult, which is
+# unsigned, and the result cut to a short. At a steady 30 FPS (timeMult 4096)
+# that still gives -1, at 60 FPS a speed of thousands.
+game_fixup(Game/PHYSOBS.c
+    FIND    "                len = (len << 12) / gameTrackerX.timeMult;"
+    REPLACE "                len = (len * 4096) / (long)gameTrackerX.timeMult;")
+
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     include("${PORT_DIR}/linux/fixups.cmake")
 endif()
