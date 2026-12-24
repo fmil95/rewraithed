@@ -1293,3 +1293,12 @@ game_fixup(Game/FX.c
 game_fixup(Game/LIGHT3D.c
     FIND    "    if (li != NULL)\n    {\n        dist = li->radius - dist;"
     REPLACE "    {\n        extern LightInstance *port_qol_nearest_light(Instance *instance, LightInstance *light, long *distance);\n\n        li = port_qol_nearest_light(instance, li, &dist);\n    }\n\n    if (li != NULL)\n    {\n        dist = li->radius - dist;")
+
+# A push block that overlaps what it stands on by a unit was thrown through the
+# floor at the end of a shift to the spectral realm (city20, the stacked
+# blocks): its distance to the ground, -1, was divided by timeMult, which is
+# unsigned, and the result cut to a short. At a steady 30 FPS (timeMult 4096)
+# that still gives -1, at 60 FPS a speed of thousands.
+game_fixup(Game/PHYSOBS.c
+    FIND    "                len = (len << 12) / gameTrackerX.timeMult;"
+    REPLACE "                len = (len * 4096) / (long)gameTrackerX.timeMult;")
