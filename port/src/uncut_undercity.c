@@ -17,6 +17,7 @@
  *    to the Undercity's first room (undrct1). The later builds walled up its
  *    mouth there, so the wall is opened. The pipe has undrct1's stones, and
  *    its light goes from the cistern's to undrct1's. February's was dark iron.
+ *    Its doorways set the camera as those of retail's flooded pipe (tower4) do.
  *  - The game draws only the rooms next to Raziel's, and a room only inside its
  *    doorway. So the pipe's two ends are also in the rooms that show them: the
  *    elbow in the cistern, and the stretch behind the mouth in undrct1. The
@@ -34,7 +35,10 @@
 #define FIRST_ID        6540    /* UniqueIDs (lost_levels.c, NEW_UNIQUE_ID): 6540 to 6588 */
 #define ARCH            23      /* undrct25's doorway 22 leads to it */
 #define PIPE_DOORWAY    90      /* undrct1's, in the pipe. city16's doorway 2 leads to it */
+#define PIPE_EVENT      90      /* no room has an event with this number */
+#define L_FOG           0x44    /* Level.fogFar: far and near of the two realms and of the water */
 #define L_OBJECTS       0x8C    /* Level.objectNameList */
+#define L_HOLD_FOG      0xA4    /* Level.holdFogFar, and near */
 
 /* --- the scenes --- */
 
@@ -199,12 +203,24 @@ static int add_citizens(Drm *d, Drm *disc)
 /* undrct24 and undrct25 put the camera on a path of their own (event 1). The
  * Lost Levels take it off at the doorways of undrct15 and undrct16. The rooms
  * beside these two do not. The game crashes with a camera on the path of a room
- * that is gone. So the camera leaves it when Raziel leaves by `doorway`. */
-static int release_camera(Drm *d, int doorway)
+ * that is gone. So the camera leaves it when Raziel leaves them. */
+static const short release[] = { DO, CAMERA(ATTR_MODE), NUM(13), SET, DONE };
+
+/* The pipe has the camera of retail's flooded pipe, with the values of tower2
+ * and tower4 at its doorways. */
+static const struct
+{
+    int room, doorway;          /* he leaves the room there */
+    short smooth, mode;
+} pipe_cameras[] =
+{
+    { CITY11, 2, 40, 12 }, { UNDRCT1, PIPE_DOORWAY, 40, 12 }, { CITY12, 1, 60, 13 }, { CITY16, 2, 60, 13 }
+};
+
+/* The event `ev` sets the camera when Raziel leaves the room by `doorway`: 1, or 0. */
+static int set_camera(Drm *d, long ev, int doorway, const short *camera, int words)
 {
     static const short left[] = { IF, OBJ(0), ATTR(ATTR_CROSSED), END, ENDIF };
-    static const short release[] = { DO, CAMERA(ATTR_MODE), NUM(13), SET, DONE };
-    long ev = find_event(d, 1);
     int signal;
 
     if ((ev == 0) || (signal_face(d, doorway) == 0))
@@ -213,7 +229,7 @@ static int release_camera(Drm *d, int doorway)
     }
 
     signal = event_object(d, ev, EVENT_ID_SIGNAL, doorway, g32(d, L_UNIT_ID), 0);
-    add_action(d, ev, left, COUNT(left), release, COUNT(release), &signal);
+    add_action(d, ev, left, COUNT(left), camera, words, &signal);
 
     return !d->bad;
 }
@@ -438,6 +454,8 @@ static int turn_roof(Drm *d)
 
 #define PIPE_LOW        (-660)      /* the x of its two ends */
 #define PIPE_HIGH       10880
+#define SPOT_LOW        7000        /* February's roof has a bright spot between them */
+#define SPOT_HIGH       8700
 
 /* The mean light of the pipe, and that of the cistern and of undrct1 where they
  * meet it. The material realm comes first, then the spectral one. */
@@ -455,10 +473,16 @@ static int limit(int value, int low, int high)
     return (value < low) ? low : (value > high) ? high : value;
 }
 
-/* a colour (0: red) at `x`, which keeps its difference from the pipe's mean */
+/* a colour (0: red) at `x`, which keeps its difference from the pipe's mean. The
+ * bright spot goes. */
 static int lift(int realm, int colour, int x, int light)
 {
     int along = limit(x, PIPE_LOW, PIPE_HIGH) - PIPE_LOW, from = lights[realm].cistern[colour];
+
+    if ((x > SPOT_LOW) && (x < SPOT_HIGH))
+    {
+        light = limit(light, 0, lights[realm].pipe);
+    }
 
     light += from + (lights[realm].undrct1[colour] - from) * along / (PIPE_HIGH - PIPE_LOW) - lights[realm].pipe;
 
@@ -572,6 +596,11 @@ static const char *change_rooms(Drm *level, LinkRoom *room, Bank *sounds)
         light_pipe(&level[i]);
     }
 
+    /* The stretch behind the mouth is in undrct1. With another fog in city16, a
+     * line shows where the stretch ends. city12 has the cistern's fog already. */
+    memcpy(level[CITY16].body + L_FOG, level[UNDRCT1].body + L_FOG, 12);
+    memcpy(level[CITY16].body + L_HOLD_FOG, level[UNDRCT1].body + L_HOLD_FOG, 4);
+
     /* after the pipe's light, which the copies take over */
     if (!copy_part(&level[CITY11], 2, &level[CITY12], 1, pipe_corner, to_cistern) ||
         !copy_part(&level[UNDRCT1], PIPE_DOORWAY, &level[CITY16], 2, stretch, to_undercity))
@@ -579,9 +608,24 @@ static const char *change_rooms(Drm *level, LinkRoom *room, Bank *sounds)
         return "the pipe's ends are not as expected";
     }
 
-    if (!release_camera(&level[UNDRCT24], 10) || !release_camera(&level[UNDRCT25], 22))
+    if (!set_camera(&level[UNDRCT24], find_event(&level[UNDRCT24], 1), 10, release, COUNT(release)) ||
+        !set_camera(&level[UNDRCT25], find_event(&level[UNDRCT25], 1), 22, release, COUNT(release)))
     {
         return "the camera's rooms are not as expected";
+    }
+
+    for (i = 0; i < COUNT(pipe_cameras); i++)
+    {
+        const short camera[] =
+        {
+            DO, CAMERA(ATTR_SMOOTH), NUM(pipe_cameras[i].smooth), SET, CAMERA(ATTR_MODE), NUM(pipe_cameras[i].mode), SET, DONE
+        };
+        Drm *d = &level[pipe_cameras[i].room];
+
+        if (!set_camera(d, add_event(d, PIPE_EVENT), pipe_cameras[i].doorway, camera, COUNT(camera)))
+        {
+            return "the camera's rooms are not as expected";
+        }
     }
 
     if (!fit_scenes(&level[CITY9]))

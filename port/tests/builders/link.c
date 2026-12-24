@@ -259,6 +259,27 @@ static void part_rooms(Drm *d, Drm *from)
     from->body[ptr(from, T(from) + T_FACES) + 7 * FACE_SIZE + 6] = 2;
 }
 
+/* the leaf's box is that of its faces */
+static void check_box(Drm *d, long leaf)
+{
+    int box[6] = { 32767, 32767, 32767, -32768, -32768, -32768 }, at[3], i, k;
+
+    CHECK(g16(d, leaf + 0xC) > 0);
+
+    for (i = 0; i < g16(d, leaf + 0xC) * 3; i++)
+    {
+        corner(d, ptr(d, leaf + 8) + (i / 3) * FACE_SIZE, i % 3, at);
+
+        for (k = 0; k < 3; k++)
+        {
+            box[k] = (at[k] < box[k]) ? at[k] : box[k];
+            box[3 + k] = (at[k] > box[3 + k]) ? at[k] : box[3 + k];
+        }
+    }
+
+    check_bounds(d, leaf, box, g16(d, leaf + 6));
+}
+
 /* what makes copy_part refuse: a face of the part, a list or the tree of the room */
 static void other_corner(Drm *d, Drm *from) { (void)d; p16(from, ptr(from, T(from) + T_FACES) + 6 * FACE_SIZE + 2, (int)g32(from, T(from) + T_NUMVERTICES) + 1); }
 static void other_entry(Drm *d, Drm *from) { (void)d; p16(from, ptr(from, T(from) + T_FACES) + 6 * FACE_SIZE + 10, 5000 * 4); }
@@ -269,6 +290,7 @@ static void no_leaves(Drm *d, Drm *from) { long tree = ptr(d, T(d) + T_TREES); (
 static void test_part(void)
 {
     static const short at[3] = { 5100, 0, 0 }, look[3] = { -3, 0, 0 }, nowhere[3] = { 100, 0, 0 };
+    static const short low[3] = { 0, 700, 0 }, down[3] = { 0, -3, 0 };
     static const int move[3] = { -5000, -200, -10 }, taken[4] = { 2, 3, 6, 7 };     /* the faces of the second piece and the fourth */
     static const struct { const char *name; void (*spoil)(Drm *d, Drm *from); } spoiled[] =
     {
@@ -295,6 +317,7 @@ static void test_part(void)
     for (i = 0; i < 4; i++)
     {
         check_node(&d, root + (i / 2) * NODE_SIZE, root + 2 * NODE_SIZE, leaves + (2 + i % 2) * LEAF_SIZE);
+        check_box(&d, leaves + (2 + i % 2) * LEAF_SIZE);
     }
 
     reach(&d, root, seen);
@@ -322,12 +345,23 @@ static void test_part(void)
         }
 
         looks(&d, face, &a[0], &a[1]);
-        CHECK((a[0] == a[1]) && (g16(&d, face + 6) == g16(&from, old + 6)));
+        CHECK((a[0] == a[1]) && (g16(&d, face + 8) != 0));      /* normal 0 is of no face that the port adds */
+        CHECK(g16(&d, face + 6) == g16(&from, old + 6));
         entry = ptr(&d, T(&d) + T_TEXSTART) + g16(&d, face + 10);
         CHECK((entry + ENTRY_SIZE <= ptr(&d, T(&d) + T_TEXEND)) && (g16(&d, face + 10) == (2 + i / 2) * ENTRY_SIZE));
         CHECK(memcmp(d.body + entry, from.body + ptr(&from, T(&from) + T_TEXSTART) + g16(&from, old + 10), ENTRY_SIZE) == 0);
     }
 
+    drm_free(&d);
+    drm_free(&from);
+
+    /* one new node, the old one, two old leaves, the new one */
+    scenario = "a part with no face of the first leaf";
+    part_rooms(&d, &from);
+    CHECK(copy_part(&d, 5, &from, 8, low, down) && (g32(&d, T(&d) + T_NUMFACES) == 4 + 2));
+    leaves = ptr(&d, ptr(&d, T(&d) + T_TREES) + 4);
+    CHECK(ptr(&d, ptr(&d, T(&d) + T_TREES) + 8) == leaves + 3 * LEAF_SIZE);
+    check_box(&d, leaves + 2 * LEAF_SIZE);
     drm_free(&d);
     drm_free(&from);
 

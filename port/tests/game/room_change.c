@@ -1,7 +1,8 @@
 /*
  * A room change (LoadLevels in GAMELOOP.c, and the load queue of STRMLOAD.c).
- * The texture block of the room that Raziel enters is there before the next
- * frame. When the queue cannot go on, the game must not wait for it.
+ * With -uncut or with earlier areas, the texture block of the room that Raziel
+ * enters is there before the next frame. When the queue cannot go on, the game
+ * must not wait for it. With the disc's rooms, the block takes its turn.
  */
 #include "common.h"
 #include "Game/GAMELOOP.h"
@@ -38,6 +39,7 @@ static int directory;               /* the drive has the list of this room's fil
 static int no_block;                /* the disc has no block for the room */
 static int reading;                 /* steps until the drive has read the file */
 static int change;                  /* the file is in another directory */
+static int rooms_changed = 1;
 static int steps, voice;            /* steps of the queue, and those until the voice line ends */
 static unsigned int clock_ms;
 static NonBlockLoadEntry file;
@@ -100,6 +102,7 @@ void LOAD_ProcessReadQueue_psx(void)
 
 Uint32 __wrap_SDL_GetTicks(void) { return clock_ms; }
 void port_cd_pump(void) { }
+int port_rooms_changed(void) { return rooms_changed; }
 int VOICEXA_IsPlaying() { return voice > 0; }
 int VOICEXA_IsPlayingOrPaused() { return voice > 0; }
 void VOICEXA_Play(int number, int queued) { (void)number, (void)queued; voice = 600; }
@@ -276,6 +279,18 @@ int main(void)
     gameTrackerX.gameFlags = 0;
     check_rest(2);
 
+    rooms_changed = 0;
+    set("the disc's own rooms");
+    LOAD_NonBlockingFileLoad("room3", NULL, NULL, NULL, NULL, 1);
+    LOAD_NonBlockingFileLoad("room5", NULL, NULL, NULL, NULL, 1);
+    before = steps;
+    enter();
+    CHECK((steps == before) && (loaded == 0));
+    check_rest(4);
+    CHECK((order[0] == 3) && (order[1] == 5) && (order[2] == 0) && (order[3] == 9));
+    rooms_changed = 1;
+
+    /* it stays in the queue, so this comes last */
     set("the disc lacks the block");
     no_block = 1;
     before = (int)clock_ms;

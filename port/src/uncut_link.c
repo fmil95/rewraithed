@@ -658,7 +658,8 @@ typedef struct
     const short *at, *look;
     double back;                /* how far behind the plane a corner can be, in lengths of `look` */
     int shift[3];
-    long *vertex, *entry;       /* the new number of each vertex and texture entry of `from`, or -1 */
+    long numVertices, numEntries;       /* those of `from` */
+    long *vertex, *entry;       /* the new number of each of them, or -1 */
     long vertices, entries, faces, leaves;
 } RoomPart;
 
@@ -685,108 +686,121 @@ static int in_front(const RoomPart *p, long face)
     return in;
 }
 
-/* Goes through the part's faces, one leaf after the other. The first time (no
- * `d`) it counts and numbers. Then it writes them to `d`, from vertex `nv`, face
- * `nf`, texture entry `ne` and leaf `leaf` on. */
-static void walk_part(RoomPart *p, Drm *d, long nv, long nf, long ne, long leaf)
+/* `list[i]` gets the next number, if it has none */
+static void number(Drm *from, long *list, long count, long i, long *next)
+{
+    if (i >= count)
+    {
+        from->bad = 1;
+    }
+    else if (list[i] < 0)
+    {
+        list[i] = (*next)++;
+    }
+}
+
+static long entry_of(Drm *d, long face) { return (g16(d, face + 10) & 0xFFFF) / ENTRY_SIZE; }
+
+/* counts the part, and numbers its vertices and texture entries */
+static void count_part(RoomPart *p)
 {
     Drm *from = p->from;
-    long at = ptr(from, p->tree + 4), end = ptr(from, p->tree + 8);
-    long numVertices = g32(from, T(from) + T_NUMVERTICES), start = ptr(from, T(from) + T_TEXSTART);
-    long numEntries = (ptr(from, T(from) + T_TEXEND) - start) / ENTRY_SIZE;
-    int box[6], c[3], i, k;
+    long leaf = ptr(from, p->tree + 4), end = ptr(from, p->tree + 8);
+    int i, k;
 
-    p->faces = 0;
-    p->leaves = 0;
-
-    for (; (at < end) && !from->bad; at += LEAF_SIZE)
+    for (; (leaf < end) && !from->bad; leaf += LEAF_SIZE)
     {
-        long first = p->faces;
+        long before = p->faces;
 
-        for (i = 0; (i < g16(from, at + 0xC)) && !from->bad; i++)
+        for (i = 0; (i < g16(from, leaf + 0xC)) && !from->bad; i++)
         {
-            long face = ptr(from, at + 8) + i * FACE_SIZE, entry = (g16(from, face + 10) & 0xFFFF) / ENTRY_SIZE, to;
+            long face = ptr(from, leaf + 8) + i * FACE_SIZE;
 
-            if (!in_front(p, face))
+            if (in_front(p, face))
             {
-                continue;
-            }
+                number(from, p->entry, p->numEntries, entry_of(from, face), &p->entries);
 
-            if (entry >= numEntries)
-            {
-                from->bad = 1;
-                return;
-            }
-
-            if (p->entry[entry] < 0)
-            {
-                p->entry[entry] = p->entries++;
-            }
-
-            for (k = 0; k < 3; k++)
-            {
-                long v = g16(from, face + k * 2) & 0xFFFF;
-
-                if (v >= numVertices)
+                for (k = 0; k < 3; k++)
                 {
-                    from->bad = 1;
-                    return;
+                    number(from, p->vertex, p->numVertices, g16(from, face + k * 2) & 0xFFFF, &p->vertices);
                 }
 
-                if (p->vertex[v] < 0)
-                {
-                    p->vertex[v] = p->vertices++;
-                }
-
-                if (d != NULL)
-                {
-                    long morph = ptr(d, T(d) + T_MORPHCOLOR), other = ptr(from, T(from) + T_MORPHCOLOR), n = nv + p->vertex[v];
-
-                    to = ptr(d, T(d) + T_VERTICES) + n * VERTEX_SIZE;
-                    memcpy(d->body + to, from->body + ptr(from, T(from) + T_VERTICES) + v * VERTEX_SIZE, VERTEX_SIZE);
-                    p16(d, to, g16(d, to) + p->shift[0]);
-                    p16(d, to + 2, g16(d, to + 2) + p->shift[1]);
-                    p16(d, to + 4, g16(d, to + 4) + p->shift[2]);
-                    p16(d, ptr(d, T(d) + T_FACES) + (nf + p->faces) * FACE_SIZE + k * 2, (int)n);
-
-                    if ((morph != 0) && (other != 0))
-                    {
-                        p16(d, morph + n * 2, g16(from, other + v * 2));
-                    }
-                }
+                p->faces++;
             }
-
-            if (d != NULL)
-            {
-                to = ptr(d, T(d) + T_FACES) + (nf + p->faces) * FACE_SIZE;
-                p16(d, to + 6, g16(from, face + 6));
-                p16(d, to + 10, (int)((ne + p->entry[entry]) * ENTRY_SIZE));
-                memcpy(d->body + ptr(d, T(d) + T_TEXSTART) + (ne + p->entry[entry]) * ENTRY_SIZE, from->body + start + entry * ENTRY_SIZE, ENTRY_SIZE);
-                set_normal(d, nf + p->faces);
-            }
-
-            p->faces++;
         }
 
-        if (p->faces == first)
+        p->leaves += (p->faces > before);
+    }
+}
+
+/* writes the part to `d`, from vertex `nv`, face `nf`, texture entry `ne` and leaf `to` on */
+static void write_part(const RoomPart *p, Drm *d, long nv, long nf, long ne, long to)
+{
+    Drm *from = p->from;
+    long leaf = ptr(from, p->tree + 4), end = ptr(from, p->tree + 8);
+    long morph = ptr(d, T(d) + T_MORPHCOLOR), other = ptr(from, T(from) + T_MORPHCOLOR), n;
+    int box[6], i, k;
+
+    for (n = 0; n < p->numVertices; n++)
+    {
+        long v = nv + p->vertex[n], at = ptr(d, T(d) + T_VERTICES) + v * VERTEX_SIZE;
+
+        if (p->vertex[n] < 0)
         {
             continue;
         }
 
-        if (d != NULL)
+        memcpy(d->body + at, from->body + ptr(from, T(from) + T_VERTICES) + n * VERTEX_SIZE, VERTEX_SIZE);
+
+        for (k = 0; k < 3; k++)
         {
-            face_corner(d, ptr(d, T(d) + T_FACES) + (nf + first) * FACE_SIZE, 0, c);
-
-            for (k = 0; k < 6; k++)
-            {
-                box[k] = c[k % 3];
-            }
-
-            put_leaf(d, leaf + p->leaves * LEAF_SIZE, nf + first, p->faces - first, box);
-            fit_bounds(d, leaf + p->leaves * LEAF_SIZE);
+            p16(d, at + k * 2, g16(d, at + k * 2) + p->shift[k]);
         }
 
-        p->leaves++;
+        if ((morph != 0) && (other != 0))
+        {
+            p16(d, morph + v * 2, g16(from, other + n * 2));
+        }
+    }
+
+    for (n = 0; n < p->numEntries; n++)
+    {
+        if (p->entry[n] >= 0)
+        {
+            memcpy(d->body + ptr(d, T(d) + T_TEXSTART) + (ne + p->entry[n]) * ENTRY_SIZE,
+                from->body + ptr(from, T(from) + T_TEXSTART) + n * ENTRY_SIZE, ENTRY_SIZE);
+        }
+    }
+
+    for (; leaf < end; leaf += LEAF_SIZE)
+    {
+        long first = nf;
+
+        for (i = 0; i < g16(from, leaf + 0xC); i++)
+        {
+            long face = ptr(from, leaf + 8) + i * FACE_SIZE, at = ptr(d, T(d) + T_FACES) + nf * FACE_SIZE;
+
+            if (in_front(p, face))
+            {
+                for (k = 0; k < 3; k++)
+                {
+                    p16(d, at + k * 2, (int)(nv + p->vertex[g16(from, face + k * 2) & 0xFFFF]));
+                }
+
+                p16(d, at + 6, g16(from, face + 6));
+                p16(d, at + 10, (int)((ne + p->entry[entry_of(from, face)]) * ENTRY_SIZE));
+                set_normal(d, nf++);
+            }
+        }
+
+        if (nf > first)
+        {
+            face_corner(d, ptr(d, T(d) + T_FACES) + first * FACE_SIZE, 0, box);
+            memcpy(box + 3, box, 3 * sizeof(int));
+            put_leaf(d, to, first, nf - first, box);
+            fit_bounds(d, to);
+            to += LEAF_SIZE;
+        }
     }
 }
 
@@ -877,24 +891,26 @@ static int add_part(Drm *d, long index, RoomPart *p)
     Drm *from = p->from;
     long ne = (ptr(d, T(d) + T_TEXEND) - ptr(d, T(d) + T_TEXSTART)) / ENTRY_SIZE, tree = ptr(d, T(d) + T_TREES) + index * TREE_SIZE, nodes;
     long nv = g32(d, T(d) + T_NUMVERTICES), nf = g32(d, T(d) + T_NUMFACES);
-    long vertices = g32(from, T(from) + T_NUMVERTICES), entries = (ptr(from, T(from) + T_TEXEND) - ptr(from, T(from) + T_TEXSTART)) / ENTRY_SIZE;
     int done = 0;
 
+    p->numVertices = g32(from, T(from) + T_NUMVERTICES);
+    p->numEntries = (ptr(from, T(from) + T_TEXEND) - ptr(from, T(from) + T_TEXSTART)) / ENTRY_SIZE;
+
     /* a list with nothing in it has no place of its own, where it could grow */
-    if ((vertices < 0) || (entries < 0) || (ne <= 0) || (ptr(d, tree + 4) >= ptr(d, tree + 8)))
+    if ((p->numVertices < 0) || (p->numEntries < 0) || (ne <= 0) || (ptr(d, tree + 4) >= ptr(d, tree + 8)))
     {
         return 0;
     }
 
     p->back = PLANE_SLACK * sqrt((double)p->look[0] * p->look[0] + (double)p->look[1] * p->look[1] + (double)p->look[2] * p->look[2]);
-    p->vertex = (long *)malloc((size_t)(vertices + 1) * sizeof(long));
-    p->entry = (long *)malloc((size_t)(entries + 1) * sizeof(long));
+    p->vertex = (long *)malloc((size_t)(p->numVertices + 1) * sizeof(long));
+    p->entry = (long *)malloc((size_t)(p->numEntries + 1) * sizeof(long));
 
     if ((p->vertex != NULL) && (p->entry != NULL))
     {
-        memset(p->vertex, -1, (size_t)vertices * sizeof(long));
-        memset(p->entry, -1, (size_t)entries * sizeof(long));
-        walk_part(p, NULL, 0, 0, 0, 0);
+        memset(p->vertex, -1, (size_t)p->numVertices * sizeof(long));
+        memset(p->entry, -1, (size_t)p->numEntries * sizeof(long));
+        count_part(p);
 
         if ((p->faces > 0) && !from->bad && (nv + p->vertices <= 0x7FFF) && ((ne + p->entries) * ENTRY_SIZE <= 0xFFFF))
         {
@@ -905,7 +921,7 @@ static int add_part(Drm *d, long index, RoomPart *p)
 
             if (!d->bad)
             {
-                walk_part(p, d, nv, nf, ne, ptr(d, tree + 8) - p->leaves * LEAF_SIZE);
+                write_part(p, d, nv, nf, ne, ptr(d, tree + 8) - p->leaves * LEAF_SIZE);
                 join_leaves(d, tree, nodes);
             }
 

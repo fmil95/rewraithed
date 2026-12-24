@@ -61,11 +61,11 @@ long signal_leaf(Drm *d);
 void put_bounds(Drm *d, long leaf, const int box[6]);
 
 /* Doorway `num` shows a part of the room `from` that is seen from this room or
- * from the rooms beside it. The faces of that part, in front of the plane at
- * `at` that looks to `look` (both in `from`), also go into this room, with their
- * light. The game puts both rooms' faces at the same place, so nobody sees that
- * there are two. `there` is the doorway on the other side. 1, or 0 for no such
- * part. The images must be in the blocks, as move_images does it. Corners that
+ * from the rooms beside it. The part is what is in front of the plane at `at`
+ * that looks to `look`, both in `from`. Its faces also go into this room, with
+ * their light. The game puts both rooms' faces at the same place, so nobody sees
+ * that there are two. `there` is the doorway on the other side. 1, or 0 for no
+ * such part. The images must be in the blocks, as move_images does it. Corners that
  * move in the spectral realm (MorphDiffList) would not move here.
  *
  * They join the room's first terrain group. A save has a record of fixed size

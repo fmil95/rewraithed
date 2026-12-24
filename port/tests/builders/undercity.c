@@ -303,6 +303,15 @@ static void make_room(int room)
     t = append(d, sizeof(Terrain) + 8);
     point_at(d, 0, t);
     p32(d, LEVEL(streamUnitID), (s->layout == AS_FEBRUARY) ? 60 + room : hash_unit(unit[room]));
+
+    for (i = 0; i < 4; i++)         /* where each fog ends, then where it starts */
+    {
+        long fog = (i == 0) ? LEVEL(fogFar) : (i == 1) ? LEVEL(spectralFogFar) : (i == 2) ? LEVEL(waterFogFar) : LEVEL(holdFogFar);
+
+        p16(d, fog, (room == UNDRCT1) ? 8000 : 7000);
+        p16(d, fog + 2, (room == UNDRCT1) ? 6000 : 5000);
+    }
+
     signals = append(d, DOORS * 40);
     units = append(d, 4 + DOORS * PORTAL_SIZE);
     vertices = append(d, corners * VERTEX_SIZE);
@@ -322,6 +331,11 @@ static void make_room(int room)
         const short *at = (room == CITY16) ? roof[i] : elbow[i];
 
         put_vertex(d, vertices, DOORS * 4 + FLOOR + i, at[0], at[1], at[2]);
+
+        if (room == CITY16)         /* a bright spot */
+        {
+            p32(d, vertices + (DOORS * 4 + FLOOR + i) * VERTEX_SIZE + 8, 0x01024650);
+        }
     }
 
     for (i = 0; (i < DOORS) && (s->door[i].high[2] != s->door[i].low[2]); i++, faces += 2)
@@ -812,31 +826,42 @@ static long loaded_size(int room)
 
 /* --- checks --- */
 
+/* Raziel crosses the rectangle of `at` from its front, or from its `back`. The
+ * number of triggers that he meets, and `list` gets them. */
+static int cross(Level *level, const Door *at, int back, MultiSignal **list)
+{
+    int flat = flat_axis(at), k;
+    short from[3], to[3];
+
+    for (k = 0; k < 3; k++)
+    {
+        int middle = (at->low[k] + at->high[k]) / 2 + ((k == 1 - flat) ? 60 : 0);       /* off the diagonal */
+        int side = (k == flat) ? (back ? -50 : 50) : 0;
+
+        from[k] = (short)(middle + side);
+        to[k] = (short)(middle - side);
+    }
+
+    return COLLIDE_LineWithSignals(&(SVector){ from[0], from[1], from[2] }, &(SVector){ to[0], to[1], to[2] }, list, 4, level);
+}
+
 /* The portal at `index` is `door`'s. It has the corners of the two faces of its
  * trigger, the other way round if it is `turned`. Raziel meets the
  * trigger where `at` has its rectangle. */
 static void check_doorway(Level *level, int index, const Door *door, const Door *at, int turned)
 {
     StreamUnitPortal *portal = (StreamUnitPortal *)((long *)level->terrain->StreamUnits + 1) + index;
-    int flat = flat_axis(at), k;
-    short middle[3], from[3], to[3];
+    int k;
     char name[16];
     TFace *face = level->terrain->faceList;
     MultiSignal *list[4];
-
-    for (k = 0; k < 3; k++)
-    {
-        middle[k] = (short)((at->low[k] + at->high[k]) / 2 + ((k == 1 - flat) ? 60 : 0));      /* off the diagonal */
-        from[k] = (short)(middle[k] + ((k == flat) ? (door->back ? -50 : 50) : 0));
-        to[k] = (short)(middle[k] - ((k == flat) ? (door->back ? -50 : 50) : 0));
-    }
 
     strcpy(name, door->to);
     *strchr(name, ',') = '\0';
     CHECK((portal->MSignalID == door->num) && (strcmp(portal->tolevelname, door->to) == 0));
     CHECK((portal->minx == at->low[0]) && (portal->miny == at->low[1]) && (portal->minz == at->low[2]));
     CHECK((portal->maxx == at->high[0]) && (portal->maxy == at->high[1]) && (portal->maxz == at->high[2]));
-    CHECK(COLLIDE_LineWithSignals(&(SVector){ from[0], from[1], from[2] }, &(SVector){ to[0], to[1], to[2] }, list, COUNT(list), level) == 1);
+    CHECK(cross(level, at, door->back, list) == 1);
     CHECK((list[0]->signalNum == door->num) && (list[0]->signalList[0].id == SIGNAL_STREAM));
     CHECK(strcmp(list[0]->signalList[0].data.StreamLevel.toname, door->to) == 0);
 
@@ -867,10 +892,12 @@ static void check_linked(Level *level, int index, const Door *door, const Door *
     CHECK(((StreamUnitPortal *)((long *)level->terrain->StreamUnits + 1))[index].streamID != 77);
 }
 
+/* the cistern's doorway to the pipe */
+static const Door cistern = { 2, "city12,1", { -660, 2342, -7144 }, { -660, 3700, -5786 } };
+
 static void check_doorways(void)
 {
     static const Door arch = { 23, "undrct25,22", { 7694, -2561, -642 }, { 8974, -2561, 629 } };
-    static const Door cistern = { 2, "city12,1", { -660, 2342, -7144 }, { -660, 3700, -5786 } };
     Level *level = load_built(CITY9);
 
     scenario = "the arch";
@@ -900,7 +927,14 @@ static void check_doorways(void)
     check_linked(level, 1, &ring[0], &ring[0], 0);
 }
 
-/* what February's rooms need on the disc */
+/* where the level's four fogs start and end */
+static void check_fog(Level *level, int near, int far)
+{
+    CHECK((level->fogNear == near) && (level->spectralFogNear == near) && (level->waterFogNear == near) && (level->holdFogNear == near));
+    CHECK((level->fogFar == far) && (level->spectralFogFar == far) && (level->waterFogFar == far) && (level->holdFogFar == far));
+}
+
+/* what February's rooms need on the disc, and their fog */
 static void check_pipe_rooms(void)
 {
     int room;
@@ -914,6 +948,10 @@ static void check_pipe_rooms(void)
         CHECK((level->streamUnitID == hash_unit(unit[room])) && (*(unsigned char *)level->objectNameList == 255));
         CHECK((level->introList[0].UniqueID == 6587 + room - CITY12) && (strcmp(level->dynamicMusicName, "ct") == 0));
     }
+
+    /* each has the fog of the room beside it */
+    check_fog(load_built(CITY12), 5000, 7000);
+    check_fog(load_built(CITY16), 6000, 8000);
 }
 
 /* The triangle faces into the pipe, in both realms, and each corner keeps its
@@ -991,7 +1029,7 @@ static void check_ends(void)
 
 /* The light of vertex `v` of a room of the pipe, in the material realm and in
  * the spectral one (five bits for each colour). It was the vertex's number and
- * 3 and 2, and 2000 and the number. */
+ * 3 and 2, and 2000 and the number. The bright spot's was 80, 70 and 2. */
 static void check_light(int room, int v, int r, int g, int b, int spectral)
 {
     Terrain *terrain = load_built(room)->terrain;
@@ -1340,6 +1378,18 @@ static int on_path_of(int room)
     return (theCamera.mode == 4) && (theCamera.data.Cinematic.posSpline == unit_of(room)->level->introList->multiSpline);
 }
 
+/* a game with no room, and its camera */
+static void new_game(int mode)
+{
+    memset(&StreamTracker, 0, sizeof(StreamTracker));
+    memset(&theCamera, 0, sizeof(theCamera));
+    gameTrackerX.playerInstance = theCamera.focusInstance = &raziel;
+    gameTrackerX.instanceList = &instance_list;
+    theCamera.stack = -1;
+    theCamera.mode = (short)mode;
+    EVENT_Init();
+}
+
 /* Raziel goes from `room` through doorway `num` to `next`, and the game
  * unloads `room`. The camera must not stay on the path of `room`, or the game
  * would crash. It follows him again, or goes to the path of `next` if that
@@ -1349,16 +1399,9 @@ static void check_exit(const char *name, int room, int num, int next, int takes)
     const Door *door = shape[room].door;
     StreamUnit *left, *entered;
     MultiSignal *list[4];
-    SVector from, to;
 
     scenario = name;
-    memset(&StreamTracker, 0, sizeof(StreamTracker));
-    memset(&theCamera, 0, sizeof(theCamera));
-    gameTrackerX.playerInstance = theCamera.focusInstance = &raziel;
-    gameTrackerX.instanceList = &instance_list;
-    theCamera.stack = -1;
-    theCamera.mode = 13;
-    EVENT_Init();
+    new_game(13);
     left = load(room);
     entered = load(next);
     give_signal(left->level->startUnitMainSignal);
@@ -1370,10 +1413,7 @@ static void check_exit(const char *name, int room, int num, int next, int takes)
         door++;
     }
 
-    from = to = (SVector){ (door->low[0] + door->high[0]) / 2 + 60, door->low[1], (door->low[2] + door->high[2]) / 2 };
-    from.y += 50;
-    to.y -= 50;
-    CHECK(COLLIDE_LineWithSignals(&from, &to, list, COUNT(list), left->level) == 1);
+    CHECK(cross(left->level, door, door->back, list) == 1);
     give_signal(list[0]);
 
     if (takes)
@@ -1387,6 +1427,42 @@ static void check_exit(const char *name, int room, int num, int next, int takes)
     memset(left->level, 0xA5, (size_t)loaded_size(room));
     run_events();
     CHECK(takes ? on_path_of(next) : (theCamera.mode == 13));
+}
+
+/* The camera has one mode in the pipe and another one outside. The game sets
+ * its own smoothness with a new mode, and keeps the script's for the same mode. */
+static void check_pipe_cameras(void)
+{
+    static const struct { const char *name; int room; const Door *door; int before, mode, smooth; } way[] =
+    {
+        { "the camera into the pipe from the cistern", CITY11, &cistern, 13, 12, 40 },
+        { "the camera into the pipe from undrct1", UNDRCT1, &ring[0], 13, 12, 40 },
+        { "the camera out of the pipe to the cistern", CITY12, &shape[CITY12].door[0], 12, 13, 60 },
+        { "the camera out of the pipe to undrct1", CITY16, &ring[1], 12, 13, 60 },
+        { "the camera in the pipe, from city12", CITY12, &shape[CITY12].door[1], 12, 12, 5 },
+        { "the camera in the pipe, from city16", CITY16, &shape[CITY16].door[0], 12, 12, 5 }
+    };
+    MultiSignal *list[4];
+    int i;
+
+    for (i = 0; i < COUNT(way); i++)
+    {
+        StreamUnit *left;
+
+        scenario = way[i].name;
+        new_game(way[i].before);
+        theCamera.smooth = 5;
+        left = load(way[i].room);
+        run_events();
+        CHECK((theCamera.mode == way[i].before) && (theCamera.smooth == 5));
+        CHECK(cross(left->level, way[i].door, way[i].door->back, list) == 1);
+        give_signal(list[0]);
+        run_events();
+        CHECK(theCamera.mode == way[i].mode);
+        give_signal(list[0]);
+        run_events();
+        CHECK(theCamera.smooth == way[i].smooth);
+    }
 }
 
 static Event *event_of(Level *level, int number)
@@ -1757,11 +1833,13 @@ int main(void)
     check_light(CITY12, 0, 109, 125, 129, 22510);       /* at the cistern's rim */
     check_light(CITY16, 4, 56, 55, 53, 12274);              /* at undrct1's */
     check_light(CITY16, 0, 93, 105, 107, 19438);            /* a third of the way */
+    check_light(CITY16, DOORS * 4 + FLOOR, 103, 106, 73, 13728);        /* the bright spot */
     check_wall();
     check_scenes(load_built(CITY9));
     check_exit("out of undrct25 to city9", UNDRCT25, 22, CITY9, 0);
     check_exit("out of undrct24", UNDRCT24, 10, UNDRCT1, 0);        /* in place of undrct17, which gives the camera back one time only */
     check_exit("from undrct25 to undrct24", UNDRCT25, 21, UNDRCT24, 1);
+    check_pipe_cameras();
     check_tables();
     check_pictures();
     check_switches();

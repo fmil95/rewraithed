@@ -71,12 +71,14 @@ game_fixup(Game/STREAM.c
     REPLACE "                STREAM_LoadLevel(text, stream, 1);\n            }\n        }\n    }\n\n    port_preload_wait();\n}\n")
 
 # At a room change the texture block of the new room comes first, also when the
-# room itself is loaded already. port_block_wait (port/src/load_hooks.c) reads
-# the queue, so its head is not static. The wait comes after the game drops the
-# rooms that it does not need. One that the drive still reads must not come in.
+# room itself is loaded already. port_block_first and port_block_wait
+# (port/src/load_hooks.c) do this only with -uncut or with earlier areas. The
+# wait reads the queue, so its head is not static. It comes after the game drops
+# the rooms that it does not need. One that the drive still reads must not come
+# in.
 game_fixup(Game/GAMELOOP.c
     FIND    "        STREAM_DumpLoadingObjects();\n\n        STREAM_LoadMainVram(gameTracker, baseAreaName, streamUnit);\n"
-    REPLACE "        STREAM_DumpLoadingObjects();\n\n        STREAM_NextLoadFromHead();\n\n        STREAM_LoadMainVram(gameTracker, baseAreaName, streamUnit);\n\n        STREAM_NextLoadAsNormal();\n")
+    REPLACE "        STREAM_DumpLoadingObjects();\n\n        port_block_first();\n\n        STREAM_LoadMainVram(gameTracker, baseAreaName, streamUnit);\n\n        STREAM_NextLoadAsNormal();\n")
 game_fixup(Game/GAMELOOP.c
     FIND    "    PreloadAllConnectedUnits(streamUnit, &offset);\n"
     REPLACE "    PreloadAllConnectedUnits(streamUnit, &offset);\n\n    port_block_wait();\n")
@@ -223,16 +225,22 @@ game_fixup(Game/UNDRWRLD.c
 
 # Interrupt handlers run on the port's vblank thread, at the same time as
 # the game, while on PSX they interrupt it. The game clears drawTimerReturn
-# and reqDisp outside critical sections, so a handler could see a pointer
-# set and then use it after the game cleared it (seen in a cathy area).
-# The handlers read each pointer once.
+# outside critical sections, so the handler could see a pointer set and then
+# use it after the game cleared it (seen in a cathy area). It reads it once.
 game_fixup(Game/PSX/MAIN.c
     FIND    "    if (gameTrackerX.drawTimerReturn != NULL)\n    {\n        *gameTrackerX.drawTimerReturn = TIMER_TimeDiff(gameTrackerX.usecsStartDraw);\n"
     REPLACE "    long *drawTimerReturn = gameTrackerX.drawTimerReturn;\n\n    if (drawTimerReturn != NULL)\n    {\n        *drawTimerReturn = TIMER_TimeDiff(gameTrackerX.usecsStartDraw);\n")
 
+# When a frame is late, the game and the vblank handler can both show it. The
+# game crashed if the handler was first, and a frame shown two times can be
+# off-screen. The one that takes reqDisp shows it.
 game_fixup(Game/PSX/MAIN.c
-    FIND    "    if ((gameTrackerX.reqDisp != NULL) && (gameTrackerX.vblFrames > (unsigned long)gameTrackerX.frameRateLock))\n    {\n        PutDispEnv(gameTrackerX.reqDisp);\n"
-    REPLACE "    void *reqDisp = gameTrackerX.reqDisp;\n\n    if ((reqDisp != NULL) && (gameTrackerX.vblFrames > (unsigned long)gameTrackerX.frameRateLock))\n    {\n        PutDispEnv(reqDisp);\n")
+    FIND    "    if ((gameTrackerX.reqDisp != NULL) && (gameTrackerX.vblFrames > (unsigned long)gameTrackerX.frameRateLock))\n    {\n        PutDispEnv(gameTrackerX.reqDisp);\n\n        gameTrackerX.reqDisp = NULL;\n\n        gameTrackerX.vblFrames = 0;\n    }\n"
+    REPLACE "    if (gameTrackerX.vblFrames > (unsigned long)gameTrackerX.frameRateLock)\n    {\n        extern void *SDL_AtomicSetPtr(void **a, void *v);\n        void *reqDisp = SDL_AtomicSetPtr(&gameTrackerX.reqDisp, NULL);\n\n        if (reqDisp != NULL)\n        {\n            PutDispEnv(reqDisp);\n\n            gameTrackerX.vblFrames = 0;\n        }\n    }\n")
+
+game_fixup(Game/GAMELOOP.c
+    FIND    "    else if (gameTracker->reqDisp != NULL)\n    {\n        PutDispEnv(gameTracker->reqDisp);\n\n        gameTracker->reqDisp = NULL;\n\n        gameTracker->vblFrames = 0;\n    }\n"
+    REPLACE "    else\n    {\n        extern void *SDL_AtomicSetPtr(void **a, void *v);\n        void *reqDisp = SDL_AtomicSetPtr(&gameTracker->reqDisp, NULL);\n\n        if (reqDisp != NULL)\n        {\n            PutDispEnv(reqDisp);\n\n            gameTracker->vblFrames = 0;\n        }\n    }\n")
 
 # Glyph menu: glyphs on the left half of the ring were sized from an
 # uninitialised local; the original loads 4096 in both branches (on PC the

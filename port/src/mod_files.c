@@ -566,6 +566,22 @@ int port_earlier_areas_on(void)
     return earlier_date[0] != '\0';
 }
 
+/* the earlier areas that the player chose, or "" */
+static const char *chosen_areas(void)
+{
+    const char *date = port_arg("-earlierareas");
+
+    return (date != NULL) ? date : port_settings.earlierAreas;
+}
+
+/* 1 with -uncut or with earlier areas chosen, also the Lost Levels, for which
+ * port_earlier_areas_on is 0. Rooms from the mods folder do not count: the
+ * player's own rooms load as on the disc. */
+int port_rooms_changed(void)
+{
+    return port_has_flag("-uncut") || (chosen_areas()[0] != '\0');
+}
+
 static void earlier_unit(void *ctx, const char *unit, int startable)
 {
     (void)ctx;
@@ -799,15 +815,10 @@ static void add_uncut_undercity(void);
 
 static void add_earlier_areas(void)
 {
-    const char *date = port_arg("-earlierareas");
+    const char *date = chosen_areas();
     int format;
 
-    if (date == NULL)
-    {
-        date = port_settings.earlierAreas;
-    }
-
-    if ((date == NULL) || (date[0] == '\0'))
+    if (date[0] == '\0')
     {
         return;
     }
@@ -942,8 +953,7 @@ static void add_uncut_lost_units(void)
     lost_levels_folder(folder, sizeof(folder));
 
     /* chosen, they are all served already (add_earlier_areas) */
-    if ((_stricmp(port_settings.earlierAreas, "lost") == 0) ||
-        ((port_arg("-earlierareas") != NULL) && (_stricmp(port_arg("-earlierareas"), "lost") == 0)))
+    if (_stricmp(chosen_areas(), "lost") == 0)
     {
         return;
     }
@@ -961,14 +971,7 @@ static void add_uncut_lost_units(void)
  * same: it is 0 when the Lost Levels are chosen. */
 static int uncut_disc_areas(void)
 {
-    const char *earlier = port_arg("-earlierareas");
-
-    if (earlier == NULL)
-    {
-        earlier = port_settings.earlierAreas;
-    }
-
-    return port_has_flag("-uncut") && ((earlier == NULL) || (earlier[0] == '\0'));
+    return port_has_flag("-uncut") && (chosen_areas()[0] == '\0');
 }
 
 /* -uncut: the Fire Forge (the disc's aluka47, which the Water Forge

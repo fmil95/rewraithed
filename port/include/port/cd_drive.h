@@ -42,7 +42,10 @@ int port_movie_active(void);
  * entered before going on (port/src/load_hooks.c) */
 void port_preload_wait(void);
 
-/* the texture block of the room just entered is loaded first (same file) */
+/* With -uncut or with earlier areas, the texture block of the room just entered
+ * is loaded first, and the game waits for it (same file). */
+int port_rooms_changed(void);       /* port/src/mod_files.c */
+void port_block_first(void);
 void port_block_wait(void);
 
 /* sector the drive is at (streams advance in real time) */

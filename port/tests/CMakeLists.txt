@@ -89,6 +89,7 @@ if(TARGET rewraithed-jly14)
         PROPERTIES COMPILE_DEFINITIONS "PORT_NATIVE;_GNU_SOURCE"
     )
     set_source_files_properties(native/rng_contract_host.c PROPERTIES COMPILE_DEFINITIONS PORT_NATIVE)   # libc's rand
+    set_source_files_properties(game/frame_flip.c PROPERTIES COMPILE_DEFINITIONS _GNU_SOURCE)     # a signal's registers
 
     # the port's files that make level files
     set(room_modules "uncut_link;uncut_script;uncut_image;lost_levels")
@@ -109,6 +110,7 @@ if(TARGET rewraithed-jly14)
     # undercity.c includes uncut_undercity_rooms.c
     game_regression(undercity builders/undercity.c
         "uncut_undercity;uncut_routes;${room_modules};proto_convert;CAMERA;COLLIDE;EVENT;INSTANCE;LOAD3D;MATH3D;RESOLVE;SAVEINFO;SIGNAL;SPLINE" RETAIL HASM PARTIAL)
+    set_tests_properties(undercity_retail PROPERTIES TIMEOUT 30)       # 5 s on a free machine
     game_regression(lost_music builders/lost_music.c "uncut_lost_music;uncut_image;LOAD3D;RESOLVE;SOUND" RETAIL PARTIAL
         WRAP LOAD_DoesFileExist)
     game_regression(spirit_cast_anim builders/spirit_cast_anim.c
@@ -146,6 +148,7 @@ if(TARGET rewraithed-jly14)
     game_regression(warp_gates game/warp_gates.c "warpgate_hooks;STREAM")
     game_regression(reaver game/reaver.c "REAVER;FX" HASM PARTIAL)
     game_regression(room_change game/room_change.c "load_hooks;GAMELOOP;STRMLOAD" WRAP SDL_GetTicks)
+    game_regression(frame_flip game/frame_flip.c "GAMELOOP;MAIN;hasm_system" PARTIAL WRAP PutDispEnv DrawSync)
     game_regression(cutscene_skip game/cutscene_skip.c "cutscene_hooks")
     game_regression(debug_menu game/debug_menu.c "DEBUG" PARTIAL)
 

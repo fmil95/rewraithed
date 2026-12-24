@@ -5,6 +5,7 @@
  */
 #include "common.h"
 #include "Game/LOAD3D.h"
+#include "Game/STREAM.h"
 #include "Game/STRMLOAD.h"
 #include "Game/VRAM.h"
 #include "settings.h"
@@ -63,8 +64,18 @@ static int block_in_queue(void)
 /* Raziel enters a room that is loaded already. The game draws it with the
  * block of the room before it until its own one is there. That takes 7 frames,
  * or more when other files wait. Nobody sees it on the disc, where each block
- * has all pictures of the next rooms. Not all of them fit for the rooms that
- * -uncut adds. So the block comes first, and the game waits for it.
+ * has all pictures of the next rooms. The blocks of -uncut, of the prototypes
+ * and of the Lost Levels do not. With these (port_rooms_changed) the block comes
+ * first, and the game waits for it. Without them, the disc's order stays. */
+void port_block_first(void)
+{
+    if (port_rooms_changed())
+    {
+        STREAM_NextLoadFromHead();
+    }
+}
+
+/* The wait for that block, about one frame.
  *
  * It does not wait when the queue stands still. Then a voice line plays from
  * the disc, or a script holds the loads. A file that the disc lacks stays in the
@@ -73,8 +84,8 @@ void port_block_wait(void)
 {
     Uint32 start = SDL_GetTicks();
 
-    while (block_in_queue() && (loadHead->status != 8) && (loadHead->status != 9) && !(gameTrackerX.gameFlags & 0x800) &&
-           ((SDL_GetTicks() - start) < 1000))
+    while (port_rooms_changed() && block_in_queue() && (loadHead->status != 8) && (loadHead->status != 9) &&
+           !(gameTrackerX.gameFlags & 0x800) && ((SDL_GetTicks() - start) < 1000))
     {
         STREAM_PollLoadQueue();
     }
