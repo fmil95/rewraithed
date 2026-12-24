@@ -30,6 +30,9 @@ typedef struct
     /* NULL, or 1 when the files it needs are there; else 0 and what to do
      * (UTF-8) in `problem` */
     int (*available)(char *problem, size_t problemSize);
+    /* the FOLDER_* (game_folders.h) its files are in, which the launcher
+     * asks for when they aren't there; -1 for none */
+    int folder;
 } PortMod;
 
 extern const PortMod port_mods[MOD_COUNT];

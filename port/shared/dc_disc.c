@@ -15,6 +15,7 @@
 #include <string.h>
 
 #include "dc_disc.h"
+#include "game_folders.h"
 
 #define SECTOR          2048
 #define HD_AREA         45000
@@ -43,24 +44,7 @@ struct DcDisc
 
 void dc_disc_folder(char *out, size_t size)
 {
-    char exe[MAX_PATH];
-    char *slash;
-    DWORD n = GetModuleFileNameA(NULL, exe, sizeof(exe));
-
-    if ((n == 0) || (n >= sizeof(exe)))
-    {
-        snprintf(out, size, "dreamcast");
-        return;
-    }
-
-    slash = strrchr(exe, '\\');
-
-    if (slash != NULL)
-    {
-        *slash = '\0';
-    }
-
-    snprintf(out, size, "%s\\dreamcast", exe);
+    game_folder(FOLDER_DREAMCAST, out, size);
 }
 
 static void set_problem(char *problem, size_t size, const char *fmt, const char *arg)

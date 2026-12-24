@@ -13,6 +13,7 @@
 #include <string.h>
 
 #include "pc_disc.h"
+#include "game_folders.h"
 
 #define USER_DATA   2048
 #define RAW_SECTOR  2352
@@ -22,24 +23,7 @@
 
 void pc_disc_folder(char *out, size_t size)
 {
-    char exe[MAX_PATH];
-    char *slash;
-    DWORD n = GetModuleFileNameA(NULL, exe, sizeof(exe));
-
-    if ((n == 0) || (n >= sizeof(exe)))
-    {
-        snprintf(out, size, "movies");
-        return;
-    }
-
-    slash = strrchr(exe, '\\');
-
-    if (slash != NULL)
-    {
-        *slash = '\0';
-    }
-
-    snprintf(out, size, "%s\\movies", exe);
+    game_folder(FOLDER_MOVIES, out, size);
 }
 
 static unsigned char *read_whole(const char *path, long *size)

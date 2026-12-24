@@ -26,6 +26,8 @@
 #include "lost_levels.h"
 #include "mods_window.h"
 #include "update.h"
+#include "find_folder.h"
+#include "game_folders.h"
 
 #pragma comment(linker, "\"/manifestdependency:type='win32' name='Microsoft.Windows.Common-Controls' version='6.0.0.0' processorArchitecture='*' publicKeyToken='6595b64144ccf1df' language='*'\"")
 
@@ -440,18 +442,19 @@ static void build_ui(HWND hwnd)
     tooltip(hwnd, lbl,
         L"Whose movies play. DC: the Dreamcast version's, the smoothest and sharpest (30 frames a second), from your "
         L"Dreamcast disc dump in the dreamcast folder. PC: the 1999 PC version's, from the .rpl files of its disc "
-        L"(or an image of it) in the movies folder. PSX: the PlayStation's own.");
+        L"(or an image of it) in the movies folder. PSX: the PlayStation's own. If they aren't there, the "
+        L"launcher asks where they are.");
     y += 36;
     yes_no_row(hwnd, L"Use DC Models", 336, y, 144, 484, ID_DC_YES,
         L"EXPERIMENTAL: may cause visual artifacts or change how the game plays. "
         L"Draws Raziel and Kain with their more detailed models from the Dreamcast version. "
         L"Needs your own dump of the Dreamcast disc (the .gdi file and its track files) "
-        L"in the dreamcast folder next to the game.");
+        L"in the dreamcast folder next to the game, or the folder you show the launcher.");
     y += 36;
     yes_no_row(hwnd, L"Use Proto Assets", 336, y, 144, 484, ID_PROTO_YES,
         L"Uses assets from the April 14, 1999 prototype that the July build lacks: the Spirit Glyph's own icon "
-        L"(with -uncut). Needs your own image of that prototype's disc in the proto folder next to the game, "
-        L"or in a folder inside it (as Load Earlier Areas leaves it).");
+        L"(with -uncut). Off unless that prototype is there: your own image of its disc in the proto folder "
+        L"(or a folder inside it, as Load Earlier Areas leaves it).");
 
     /* the last rows of the box, just above QoLs and the buttons */
     y = 408;
@@ -606,6 +609,8 @@ static void area_earlier_item(void)
     }
 }
 
+static void proto_assets_enable(void);
+
 static void show_settings(void)
 {
     int i;
@@ -713,8 +718,9 @@ static void show_settings(void)
     /* only on while the Dreamcast disc is in the dreamcast folder */
     yes_no_set(ID_DC_YES, settings.dcModels && dc_disc_locate(NULL, 0, NULL, 0));
 
-    /* only on while the April disc is in the proto folder */
-    yes_no_set(ID_PROTO_YES, settings.protoAssets && proto_disc_locate(PROTO_DISC_APRIL, NULL, 0, NULL, 0));
+    /* only on, and only selectable, while the April disc is in the proto folder */
+    yes_no_set(ID_PROTO_YES, settings.protoAssets);
+    proto_assets_enable();
     {
         int movies = settings.gameMovies;
 
@@ -914,35 +920,63 @@ static void open_editor(void)
     CloseHandle(pi.hProcess);
 }
 
-/* That prototype's disc is in the proto folder: 1. Otherwise the folder is
- * made and a message box (`title`) tells where the disc goes. */
-static int proto_disc_found(HWND hwnd, ProtoDisc disc, const wchar_t *title)
+/* prototypes' discs that must all be in the proto folder */
+typedef struct
 {
-    char problem[700];
-    char folder[MAX_PATH];
-    wchar_t text[2000];
+    const ProtoDisc *discs;
+    int count;
+} ProtoDiscs;
+
+static int proto_discs_there(void *ctx)
+{
+    const ProtoDiscs *p = (const ProtoDiscs *)ctx;
     HCURSOR old = SetCursor(LoadCursor(NULL, IDC_WAIT));
-    int found = proto_disc_locate(disc, NULL, 0, problem, sizeof(problem));
+    int found = 1;
+    int i;
+
+    for (i = 0; found && (i < p->count); i++)
+    {
+        found = proto_disc_locate(p->discs[i], NULL, 0, NULL, 0);
+    }
 
     SetCursor(old);
+    return found;
+}
 
-    if (found)
+/* Those prototypes' discs are in the proto folder: 1. Otherwise asks for the
+ * folder that has them. */
+static int proto_discs_found(HWND hwnd, const ProtoDisc *discs, int count, const wchar_t *title)
+{
+    ProtoDiscs wanted;
+    char names[200] = "";
+    wchar_t text[1000];
+    int found;
+    int i;
+
+    wanted.discs = discs;
+    wanted.count = count;
+
+    if (proto_discs_there(&wanted))
     {
         return 1;
     }
 
-    proto_disc_folder(folder, sizeof(folder));
-    CreateDirectoryA(folder, NULL);
+    for (i = 0; i < count; i++)
+    {
+        size_t n = strlen(names);
 
-    swprintf(text, 2000,
-        L"%ls needs your own copy of the %hs prototype of Soul Reaver.\n\n"
-        L"Place your image of its disc (the .cue and .bin, or the .bin alone) in this folder, or in a folder "
-        L"inside it:\n\n%hs\n\n"
-        L"or place the prototype's archive (.7z or .zip, with its date in the name) there and press "
-        L"Load Earlier Areas, which unpacks it into a folder named by its date. Then try again.\n\n(%hs)",
-        title, proto_disc_name(disc), folder, problem);
-    MessageBoxW(hwnd, text, title, MB_ICONINFORMATION);
-    return 0;
+        snprintf(names + n, sizeof(names) - n, "%s%s", (i == 0) ? "" : ((i == count - 1) ? " and " : "; "),
+            proto_disc_name(discs[i]));
+    }
+
+    swprintf(text, 1000,
+        L"%ls needs your own copy of the %hs %ls of Soul Reaver, which %ls found: the image of each disc (its .cue "
+        L"and .bin, or the .bin alone), in one folder or in folders inside it. Load Earlier Areas can also unpack "
+        L"them from their archives (.7z or .zip).",
+        title, names, (count == 1) ? L"prototype" : L"prototypes", (count == 1) ? L"wasn't" : L"weren't");
+    found = find_folder(hwnd, &settings, FOLDER_PROTO, title, text, proto_discs_there, &wanted);
+    proto_assets_enable();
+    return found;
 }
 
 /* the Parameters box names `flag` (as a whole word) */
@@ -1061,12 +1095,32 @@ static int play(void)
         return 0;
     }
 
-    if (parameter_given("-uncut") &&
-        (!proto_disc_found(main_window, PROTO_DISC_FEBRUARY, L"-uncut") ||
-         !proto_disc_found(main_window, PROTO_DISC_FEBRUARY_16, L"-uncut") ||
-         !proto_disc_found(main_window, PROTO_DISC_APRIL, L"-uncut")))
+    /* the disc of the game chosen (unless the Parameters name one) */
+    if (!parameter_given("-cd"))
     {
-        return 0;
+        int july = settings.gameVersion == GAME_JULY14;
+
+        if (!(july ? july14_disc_found(NULL) : retail_disc_found(NULL)) &&
+            !find_folder(main_window, &settings, july ? FOLDER_JULY14 : FOLDER_DISC, L"Game Version",
+                july ? L"The July 14, 1999 prototype's disc image (its .cue and .bin, or its .bin or .img alone) "
+                       L"wasn't found. Load Earlier Areas unpacks it from the prototype's archive, or it can be in "
+                       L"a folder of your own."
+                     : L"The disc image of Soul Reaver (the US release: its .cue and .bin, or its .bin or .img alone) "
+                       L"wasn't found.",
+                july ? july14_disc_found : retail_disc_found, NULL))
+        {
+            return 0;
+        }
+    }
+
+    if (parameter_given("-uncut"))
+    {
+        static const ProtoDisc uncut[] = { PROTO_DISC_FEBRUARY, PROTO_DISC_FEBRUARY_16, PROTO_DISC_APRIL };
+
+        if (!proto_discs_found(main_window, uncut, COUNT(uncut), L"-uncut"))
+        {
+            return 0;
+        }
     }
 
     if (parameter_given("-uncut") && !lost_levels_ready())
@@ -1180,6 +1234,40 @@ static LRESULT CALLBACK main_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     return result;
 }
 
+static int dc_found(void *ctx)
+{
+    (void)ctx;
+    return dc_disc_locate(NULL, 0, NULL, 0);
+}
+
+static int pc_found(void *ctx)
+{
+    (void)ctx;
+    return pc_disc_locate(NULL, 0);
+}
+
+/* Use Proto Assets can be chosen only while the April prototype is there */
+static void proto_assets_enable(void)
+{
+    HCURSOR old = SetCursor(LoadCursor(NULL, IDC_WAIT));
+    int found = proto_disc_locate(PROTO_DISC_APRIL, NULL, 0, NULL, 0);
+
+    SetCursor(old);
+    EnableWindow(GetDlgItem(main_window, ID_PROTO_YES), found);
+
+    if (!found)
+    {
+        yes_no_set(ID_PROTO_YES, 0);
+    }
+}
+
+static int dc_find(HWND hwnd, const wchar_t *title)
+{
+    return find_folder(hwnd, &settings, FOLDER_DREAMCAST, title,
+        L"The Dreamcast version of Soul Reaver (your dump of its disc: the .gdi file with all its track files) "
+        L"wasn't found.", dc_found, NULL);
+}
+
 static LRESULT CALLBACK main_proc_options(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 {
     switch (msg)
@@ -1191,86 +1279,60 @@ static LRESULT CALLBACK main_proc_options(HWND hwnd, UINT msg, WPARAM wp, LPARAM
         switch (id)
         {
         case ID_DC_YES:
-        {
-            char problem[700];
-            char folder[MAX_PATH];
-            wchar_t text[1200];
-
-            if (!dc_disc_locate(NULL, 0, problem, sizeof(problem)))
-            {
-                dc_disc_folder(folder, sizeof(folder));
-                CreateDirectoryA(folder, NULL);
-
-                swprintf(text, 1200,
-                    L"The Dreamcast models are read from your own copy of the Dreamcast version of Soul Reaver.\n\n"
-                    L"Place your dump of the disc, the .gdi file with all its track files, in this folder:\n\n%hs\n\n"
-                    L"then choose Yes again.\n\n(%hs)", folder, problem);
-                MessageBoxW(hwnd, text, L"Use DC Models", MB_ICONINFORMATION);
-                yes_no_set(ID_DC_YES, 0);
-                return 0;
-            }
-
-            yes_no_set(ID_DC_YES, 1);
+            yes_no_set(ID_DC_YES, dc_found(NULL) || dc_find(hwnd, L"Use DC Models"));
             return 0;
-        }
         case ID_DC_NO:
             yes_no_set(ID_DC_YES, 0);
             return 0;
         case ID_PROTO_YES:
-            yes_no_set(ID_PROTO_YES, proto_disc_found(hwnd, PROTO_DISC_APRIL, L"Use Proto Assets"));
+        {
+            static const ProtoDisc april[] = { PROTO_DISC_APRIL };
+
+            yes_no_set(ID_PROTO_YES, proto_discs_found(hwnd, april, COUNT(april), L"Use Proto Assets"));
             return 0;
+        }
         case ID_PROTO_NO:
             yes_no_set(ID_PROTO_YES, 0);
             return 0;
         case ID_MOV_DC:
-        {
-            char problem[700];
-            char folder[MAX_PATH];
-            wchar_t text[1200];
-
-            if (!dc_disc_locate(NULL, 0, problem, sizeof(problem)))
+            if (dc_found(NULL) || dc_find(hwnd, L"Game Movies"))
             {
-                dc_disc_folder(folder, sizeof(folder));
-                CreateDirectoryA(folder, NULL);
-
-                swprintf(text, 1200,
-                    L"The Dreamcast movies are read from your own copy of the Dreamcast version of Soul Reaver.\n\n"
-                    L"Place your dump of the disc, the .gdi file with all its track files, in this folder:\n\n%hs\n\n"
-                    L"then choose DC again.\n\n(%hs)", folder, problem);
-                MessageBoxW(hwnd, text, L"Game Movies", MB_ICONINFORMATION);
-                return 0;
+                movies_set(MOVIES_DC);
             }
 
-            movies_set(MOVIES_DC);
+            return 0;
+        case ID_MOV_PSX:
+        {
+            /* the PlayStation's own: on the disc of the game chosen */
+            int july = combo_get(ID_GAME_VERSION) == GAME_JULY14;
+
+            if ((july ? july14_disc_found(NULL) : retail_disc_found(NULL)) ||
+                find_folder(hwnd, &settings, july ? FOLDER_JULY14 : FOLDER_DISC, L"Game Movies",
+                    july ? L"The PlayStation movies are read from the disc image of the July 14, 1999 prototype, "
+                           L"which wasn't found."
+                         : L"The PlayStation movies are read from the disc image of Soul Reaver (the US release), "
+                           L"which wasn't found.",
+                    july ? july14_disc_found : retail_disc_found, NULL))
+            {
+                movies_set(MOVIES_PSX);
+            }
+
             return 0;
         }
-        case ID_MOV_PSX:
-            movies_set(MOVIES_PSX);
-            return 0;
         case ID_MOV_PC:
         {
-            char problem[700];
-            char folder[MAX_PATH];
-            wchar_t text[1200];
             HCURSOR old = SetCursor(LoadCursor(NULL, IDC_WAIT));
-            int found = pc_disc_locate(problem, sizeof(problem));
+            int found = pc_found(NULL);
 
             SetCursor(old);
 
-            if (!found)
+            if (found || find_folder(hwnd, &settings, FOLDER_MOVIES, L"Game Movies",
+                L"The 1999 PC version of Soul Reaver (the .rpl files from the root of its disc, or an image of the "
+                L"disc: .iso) wasn't found.", pc_found, NULL))
             {
-                pc_disc_folder(folder, sizeof(folder));
-                CreateDirectoryA(folder, NULL);
-
-                swprintf(text, 1200,
-                    L"The PC movies are read from your own copy of the 1999 PC version of Soul Reaver.\n\n"
-                    L"Place the .rpl files from the root of its disc, or an image of the disc (.iso), in this folder:\n\n%hs\n\n"
-                    L"then choose PC again.\n\n(%hs)", folder, problem);
-                MessageBoxW(hwnd, text, L"Game Movies", MB_ICONINFORMATION);
-                return 0;
+                movies_set(MOVIES_PC);
             }
 
-            movies_set(MOVIES_PC);
             return 0;
         }
         case ID_VSYNC_YES: case ID_VSYNC_NO:
@@ -1322,6 +1384,7 @@ static LRESULT CALLBACK main_proc_options(HWND hwnd, UINT msg, WPARAM wp, LPARAM
                 area_earlier_item();
                 combo_set(ID_AREA, COUNT(launcher_areas) + 1);
             }
+            proto_assets_enable();      /* it may have found the April prototype */
             return 0;
         case ID_EDITOR:
             open_editor();

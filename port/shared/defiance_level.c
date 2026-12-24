@@ -36,6 +36,7 @@
 
 #include "defiance_level.h"
 #include "lost_levels.h"
+#include "game_folders.h"
 #include "proto_disc.h"
 
 #define STEAM_FOLDER    "Legacy of Kain Defiance Remastered"
@@ -2945,15 +2946,7 @@ static ProtoBigFile *open_retail_disc(void)
     char image[MAX_PATH];
     char *slash;
 
-    proto_disc_folder(folder, sizeof(folder));
-    slash = strrchr(folder, '\\');
-
-    if (slash == NULL)
-    {
-        return NULL;
-    }
-
-    strcpy(slash + 1, "disc");
+    game_folder(FOLDER_DISC, folder, sizeof(folder));
 
     if (!proto_disc_image_in(folder, image, sizeof(image)))
     {

@@ -5,14 +5,15 @@ target_link_libraries(test_memory PRIVATE winhttp)
 add_test(NAME memory COMMAND ${PORT_TEST_RUNNER} $<TARGET_FILE:test_memory>)
 
 add_executable(test_proto_disc native/proto_disc.c "${PORT_DIR}/shared/proto_disc.c" "${PORT_DIR}/shared/proto_areas.c"
-    "${PORT_DIR}/shared/proto_convert.c")
+    "${PORT_DIR}/shared/proto_convert.c" "${PORT_DIR}/shared/game_folders.c")
 target_compile_options(test_proto_disc PRIVATE -UNDEBUG "SHELL:-include '${LINUX_DIR}/include/port/linux_crt.h'")
 target_compile_definitions(test_proto_disc PRIVATE PORT_NATIVE)
 target_include_directories(test_proto_disc PRIVATE "${PORT_DIR}/shared")
 target_link_libraries(test_proto_disc PRIVATE psycross winhttp)
 add_test(NAME proto_disc COMMAND ${PORT_TEST_RUNNER} $<TARGET_FILE:test_proto_disc>)
 
-add_executable(test_uncut_map_files native/uncut_map_files.c "${PORT_DIR}/src/native/uncut_map_files.c" "${PORT_DIR}/src/native/disc_folder_win32.c")
+add_executable(test_uncut_map_files native/uncut_map_files.c "${PORT_DIR}/src/native/uncut_map_files.c" "${PORT_DIR}/src/native/disc_folder_win32.c"
+    "${PORT_DIR}/shared/game_folders.c")
 target_compile_options(test_uncut_map_files PRIVATE "SHELL:-include '${LINUX_DIR}/include/port/linux_crt.h'")
 target_compile_definitions(test_uncut_map_files PRIVATE PORT_NATIVE _GNU_SOURCE PORT_RETAIL=1 VERSION_RETAIL)
 target_include_directories(test_uncut_map_files PRIVATE "${PORT_DIR}/src" "${PORT_DIR}/shared" common)
@@ -84,6 +85,7 @@ if(TARGET rewraithed-jly14)
     set_source_files_properties(
         "${LINUX_DIR}/src/psx_rng.c"
         "${LINUX_DIR}/src/startup.c"
+        "${PORT_DIR}/shared/game_folders.c"
         "${PORT_DIR}/shared/lost_levels.c"
         "${PORT_DIR}/shared/proto_disc.c"
         PROPERTIES COMPILE_DEFINITIONS "PORT_NATIVE;_GNU_SOURCE"
@@ -92,7 +94,7 @@ if(TARGET rewraithed-jly14)
     set_source_files_properties(game/frame_flip.c PROPERTIES COMPILE_DEFINITIONS _GNU_SOURCE)     # a signal's registers
 
     # the port's files that make level files
-    set(room_modules "uncut_link;uncut_script;uncut_image;lost_levels")
+    set(room_modules "uncut_link;uncut_script;uncut_image;lost_levels;game_folders")
     game_regression(kain2_chrono builders/kain2_chrono.c "uncut_kain2;uncut_script;uncut_image;EVENT;LOAD3D;RESOLVE;SPLINE" RETAIL)
     game_regression(turel_scene builders/turel_scene.c
         "uncut_turel_scene;uncut_turel_water;${room_modules};EVENT;LOAD3D;RESOLVE;SPLINE" RETAIL)

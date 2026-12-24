@@ -10,6 +10,7 @@
 
 #include "mod_list.h"
 #include "mod_folders.h"
+#include "game_folders.h"
 
 enum { DISPLAY_WINDOWED, DISPLAY_FULLSCREEN, DISPLAY_BORDERLESS };
 enum { SKIP_NONE, SKIP_TO_MENU, SKIP_TO_GAME };
@@ -87,6 +88,9 @@ typedef struct
     char folderMods[MAX_FOLDER_MODS][FOLDER_MOD_NAME];  /* the mod folders turned
                                on ([Mods], mod_folders.h), by folder name */
     int folderModCount;
+    char folders[FOLDER_COUNT][FOLDER_PATH];  /* [Folders]: where the user's own
+                               game files are, when not in the folders next
+                               to the game (game_folders.h); "" for those */
     int gameMovies;         /* MOVIES_*: whose movies play: the Dreamcast
                                disc's (dc_disc.c), the PC disc's .rpl files
                                in the movies folder (pc_disc.c), or the

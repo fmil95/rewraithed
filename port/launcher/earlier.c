@@ -6,6 +6,8 @@
 #include <string.h>
 
 #include "defiance_level.h"
+#include "find_folder.h"
+#include "game_folders.h"
 #include "earlier.h"
 #include "lost_levels.h"
 #include "proto_areas.h"
@@ -338,6 +340,28 @@ static LRESULT CALLBACK load_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     return DefWindowProcW(hwnd, msg, wp, lp);
 }
 
+/* find_folder's check: the prototypes extracted from the folder chosen */
+typedef struct
+{
+    HWND owner;
+    HFONT font;
+    int dpi;
+    char *report;
+    size_t reportSize;
+} ExtractAgain;
+
+static int extract_again(void *ctx)
+{
+    ExtractAgain *a = (ExtractAgain *)ctx;
+    char dates[MAX_DATES][PROTO_DATE_SIZE];
+
+    run_work(a->owner, L"Load Earlier Areas", L"Looking for prototypes to extract. This can take some minutes "
+        L"the first time: each prototype's disc is unpacked, then its maps are copied out.",
+        L"Looking at the proto folder...", proto_areas_extract, a->report, a->reportSize, a->font, a->dpi);
+
+    return proto_areas_dates(dates, MAX_DATES) > 0;
+}
+
 int earlier_load_dialog(HWND owner, PortSettings *s, HFONT font, int dpi)
 {
     HINSTANCE inst = GetModuleHandleW(NULL);
@@ -356,13 +380,11 @@ int earlier_load_dialog(HWND owner, PortSettings *s, HFONT font, int dpi)
     /* the prototypes not extracted yet first (the others are skipped) */
     {
         char report[4096];
-        char proto[MAX_PATH];
         wchar_t text[4500];
 
         run_work(owner, L"Load Earlier Areas", L"Looking for prototypes to extract. This can take some minutes "
             L"the first time: each prototype's disc is unpacked, then its maps are copied out.",
             L"Looking at the proto folder...", proto_areas_extract, report, sizeof(report), font, dpi);
-        proto_disc_folder(proto, sizeof(proto));
 
         ls = state;
         state->dateCount = proto_areas_dates(state->dates, MAX_DATES);
@@ -374,16 +396,33 @@ int earlier_load_dialog(HWND owner, PortSettings *s, HFONT font, int dpi)
 
         if (state->dateCount == 0)
         {
+            ExtractAgain again;
+
+            again.owner = owner;
+            again.font = font;
+            again.dpi = dpi;
+            again.report = report;
+            again.reportSize = sizeof(report);
+
             _snwprintf(text, 4500,
-                L"No prototype maps were found.\n\nPut the prototypes' archives (.7z or .zip, with the date in their names, "
-                L"like \"Legacy of Kain - Soul Reaver (Jun 18, 1999 prototype).7z\"), or their disc images (in "
-                L"folders with any name), in:\n%hs\n\n%hs",
-                proto, report);
+                L"No prototypes were found: their archives (.7z or .zip, with the date in their names, like "
+                L"\"Legacy of Kain - Soul Reaver (Jun 18, 1999 prototype).7z\"), or their disc images (in "
+                L"folders with any name).%hs%hs", report[0] ? "\n\n" : "", report);
             text[4499] = L'\0';
-            MessageBoxW(owner, text, L"Load Earlier Areas", MB_ICONINFORMATION);
-            free(state);
-            ls = NULL;
-            return 0;
+
+            if (!find_folder(owner, s, FOLDER_PROTO, L"Load Earlier Areas", text, extract_again, &again))
+            {
+                free(state);
+                ls = NULL;
+                return 0;
+            }
+
+            state->dateCount = proto_areas_dates(state->dates, MAX_DATES);
+
+            if (state->dateCount > MAX_DATES)
+            {
+                state->dateCount = MAX_DATES;
+            }
         }
 
         if (report[0] != '\0')

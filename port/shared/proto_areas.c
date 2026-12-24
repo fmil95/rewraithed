@@ -15,6 +15,7 @@
 #include <string.h>
 
 #include "proto_areas.h"
+#include "game_folders.h"
 #include "proto_disc.h"
 #include "proto_convert.h"
 
@@ -615,27 +616,21 @@ static int games_have_object(void *ctx, const char *name)
 
 static void open_game_discs(GameDiscs *g)
 {
-    char proto[MAX_PATH];
+    char folder[MAX_PATH];
     char image[MAX_PATH];
-    char *slash;
     int i;
 
     g->count = 0;
-    proto_disc_folder(proto, sizeof(proto));
-    slash = strrchr(proto, '\\');
-
-    if (slash == NULL)
-    {
-        return;
-    }
-
-    strcpy(slash + 1, "disc");
 
     for (i = 0; i < MAX_GAME_DISCS; i++)
     {
-        int found = (i == 0) ? proto_disc_image_in(proto, image, sizeof(image)) :
-            proto_disc_dated("1999-07-14", image, sizeof(image));
-        ProtoBigFile *bf = found ? proto_bigfile_open(image) : NULL;
+        ProtoBigFile *bf;
+        int found;
+
+        game_folder((i == 0) ? FOLDER_DISC : FOLDER_JULY14, folder, sizeof(folder));
+        found = proto_disc_image_in(folder, image, sizeof(image)) ||
+            ((i != 0) && proto_disc_dated("1999-07-14", image, sizeof(image)));
+        bf = found ? proto_bigfile_open(image) : NULL;
 
         if (bf != NULL)
         {

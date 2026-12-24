@@ -10,6 +10,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "find_folder.h"
 #include "mods_window.h"
 
 #include <commctrl.h>
@@ -36,6 +37,7 @@ typedef struct
     HWND title, author, description, needs, where;
     int filling;                    /* setting the checks: not the player's clicks */
     int done;                       /* 1 OK, -1 cancel */
+    PortSettings *settings;
 } ModsState;
 
 static ModsState *ms;
@@ -74,6 +76,14 @@ static int row_available(int row, char *problem, size_t size)
     return mod_folders_available(&ms->folders[row - MOD_COUNT], problem, size);
 }
 
+/* find_folder's check for a built-in mod */
+static int mod_found(void *ctx)
+{
+    char problem[1200];
+
+    return port_mods[(int)(INT_PTR)ctx].available(problem, sizeof(problem));
+}
+
 /* the chosen mod, beside the list */
 static void describe(int row)
 {
@@ -107,7 +117,7 @@ static void describe(int row)
         else
         {
             SetWindowTextW(ms->needs, ok ? L"Needs files of your own: found." :
-                L"Needs files of your own: not found yet. Turn it on to see where they go.");
+                L"Needs files of your own: not found yet. Turn it on to show where they are.");
         }
     }
     else
@@ -181,14 +191,28 @@ static void on_item_changed(HWND hwnd, const NMLISTVIEW *n)
         {
             wchar_t text[1200];
             wchar_t title[128];
+            int row = n->iItem;
 
             utf8_to_wide(problem, text, 1200);
-            ListView_GetItemText(ms->list, n->iItem, 0, title, 128);
-            MessageBoxW(hwnd, text, title, MB_ICONINFORMATION);
+            ListView_GetItemText(ms->list, row, 0, title, 128);
 
-            /* not while the list is still handling the click */
-            PostMessageW(hwnd, WM_APP_UNCHECK, (WPARAM)n->iItem, 0);
-            on = 0;
+            if ((row < MOD_COUNT) && (port_mods[row].folder >= 0))
+            {
+                /* where its files are: asked for */
+                on = find_folder(hwnd, ms->settings, port_mods[row].folder, title, text, mod_found, (void *)(INT_PTR)row);
+                describe(row);
+            }
+            else
+            {
+                MessageBoxW(hwnd, text, title, MB_ICONINFORMATION);
+                on = 0;
+            }
+
+            if (!on)
+            {
+                /* not while the list is still handling the click */
+                PostMessageW(hwnd, WM_APP_UNCHECK, (WPARAM)row, 0);
+            }
         }
 
         ms->on[n->iItem] = on;
@@ -285,6 +309,7 @@ int mods_dialog(HWND owner, PortSettings *s, HFONT font, int dpi)
 
     memset(&state, 0, sizeof(state));
     ms = &state;
+    state.settings = s;
     state.folderCount = mod_folders_list(state.folders, MAX_FOLDER_MODS);
 
     for (i = 0; i < MOD_COUNT; i++)

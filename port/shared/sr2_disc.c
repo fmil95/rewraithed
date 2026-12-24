@@ -10,30 +10,14 @@
 #include <string.h>
 
 #include "sr2_disc.h"
+#include "game_folders.h"
 
 #define SECTOR      2048
 #define MOVIE_NAME  "SR1INTRO.PSS"
 
 void sr2_folder(char *out, size_t size)
 {
-    char exe[MAX_PATH];
-    char *slash;
-    DWORD n = GetModuleFileNameA(NULL, exe, sizeof(exe));
-
-    if ((n == 0) || (n >= sizeof(exe)))
-    {
-        snprintf(out, size, "sr2");
-        return;
-    }
-
-    slash = strrchr(exe, '\\');
-
-    if (slash != NULL)
-    {
-        *slash = '\0';
-    }
-
-    snprintf(out, size, "%s\\sr2", exe);
+    game_folder(FOLDER_SR2, out, size);
 }
 
 static unsigned long le32(const unsigned char *p)

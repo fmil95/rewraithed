@@ -404,6 +404,7 @@ int main(int argc, char **argv)
             "This is the July 14, 1999 prototype: put its archive in the proto folder next to the game "
             "and press Extract Earlier Areas in the launcher, so its disc image is in:\n%s\n\n"
 #endif
+            "or press Play in the launcher, which asks where it is,\n"
             "or start the game with -cd <path to the .cue or .bin/.img>.", folder);
         fprintf(stderr, "[rewraithed] %s\n", message);
         SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Rewraithed", message, NULL);

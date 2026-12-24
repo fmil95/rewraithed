@@ -1768,6 +1768,7 @@ static const unsigned char crm_header[36] = {
  * (warpgate_hooks.c). Without the retail disc none of this is done: the
  * gates work, but the two rooms look wrong through the other gates. */
 
+#include "game_folders.h"
 #include "proto_disc.h"
 
 #define GATE_TOLERANCE  6       /* of 31, per channel */
@@ -1934,15 +1935,7 @@ static ProtoBigFile *open_retail_disc(void)
     char image[MAX_PATH];
     char *slash;
 
-    proto_disc_folder(folder, sizeof(folder));
-    slash = strrchr(folder, '\\');
-
-    if (slash == NULL)
-    {
-        return NULL;
-    }
-
-    strcpy(slash + 1, "disc");
+    game_folder(FOLDER_DISC, folder, sizeof(folder));
 
     if (!proto_disc_image_in(folder, image, sizeof(image)))
     {

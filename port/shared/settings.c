@@ -170,7 +170,7 @@ static int yes(const char *v)
 
 int port_settings_load(PortSettings *s, const char *path)
 {
-    char line[256];
+    char line[600];
     char section[32] = "";
     FILE *f = fopen(path, "r");
 
@@ -270,6 +270,19 @@ int port_settings_load(PortSettings *s, const char *path)
                 if ((_stricmp(key, port_bind_names[i]) == 0) && (*value != '\0'))
                 {
                     snprintf(s->joy[i], sizeof(s->joy[i]), "%s", value);
+                }
+            }
+
+            continue;
+        }
+
+        if (_stricmp(section, "Folders") == 0)
+        {
+            for (i = 0; i < FOLDER_COUNT; i++)
+            {
+                if (_stricmp(key, game_folder_keys[i]) == 0)
+                {
+                    snprintf(s->folders[i], sizeof(s->folders[i]), "%s", value);
                 }
             }
 
@@ -452,6 +465,16 @@ int port_settings_save(const PortSettings *s, const char *path)
     fprintf(f, "ProtoAssets=%s\n", s->protoAssets ? "Yes" : "No");
     fprintf(f, "GameMovies=%s\n", (s->gameMovies == MOVIES_DC) ? "DC" : ((s->gameMovies == MOVIES_PC) ? "PC" : "PSX"));
     fprintf(f, "Parameters=%s\n", s->parameters);
+
+    fprintf(f, "\n[Folders]\n");
+
+    for (i = 0; i < FOLDER_COUNT; i++)
+    {
+        if (s->folders[i][0] != '\0')
+        {
+            fprintf(f, "%s=%s\n", game_folder_keys[i], s->folders[i]);
+        }
+    }
 
     fprintf(f, "\n[Mods]\n");
 

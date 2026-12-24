@@ -15,6 +15,7 @@
 #include <string.h>
 
 #include "proto_disc.h"
+#include "game_folders.h"
 
 #define USER_DATA   2048
 #define RAW_SECTOR  2352
@@ -31,24 +32,7 @@ typedef struct
 
 void proto_disc_folder(char *out, size_t size)
 {
-    char exe[MAX_PATH];
-    char *slash;
-    DWORD n = GetModuleFileNameA(NULL, exe, sizeof(exe));
-
-    if ((n == 0) || (n >= sizeof(exe)))
-    {
-        snprintf(out, size, "proto");
-        return;
-    }
-
-    slash = strrchr(exe, '\\');
-
-    if (slash != NULL)
-    {
-        *slash = '\0';
-    }
-
-    snprintf(out, size, "%s\\proto", exe);
+    game_folder(FOLDER_PROTO, out, size);
 }
 
 /* LOAD_HashName; the early (January to February) builds' version counts the

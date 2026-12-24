@@ -13,6 +13,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "game_folders.h"
 #include "proto_disc.h"
 
 /* the folder rewraithed.exe is in, without a trailing separator */
@@ -38,16 +39,15 @@ void port_exe_folder(char *out, size_t size)
     snprintf(out, size, "%s", exe);
 }
 
-/* "<exe folder>\disc" or "<exe folder>\proto\1999-07-14" */
+/* the folder of the disc image: "<exe folder>\disc" or the July 14
+ * prototype's "<proto folder>\1999-07-14", unless the launcher was told
+ * where it is (game_folders.h) */
 void port_disc_folder(char *out, size_t size)
 {
-    char exe[MAX_PATH];
-
-    port_exe_folder(exe, sizeof(exe));
 #if PORT_RETAIL
-    snprintf(out, size, "%s\\disc", exe);
+    game_folder(FOLDER_DISC, out, size);
 #else
-    snprintf(out, size, "%s\\proto\\1999-07-14", exe);
+    game_folder(FOLDER_JULY14, out, size);
 #endif
 }
 
