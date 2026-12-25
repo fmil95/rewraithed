@@ -204,7 +204,7 @@ static Corner corner(const Draw &d, int i)
 
     if (d.zw.on)
     {
-        CHECK((d.zw.size == 3) && (d.zw.type == GL_FLOAT));
+        CHECK((d.zw.size == 4) && (d.zw.type == GL_FLOAT));
         CHECK(d.zw.offset + (d.first + i + 1) * d.zw.stride <= d.exact.size());
         const float *f = (const float *)&d.exact[d.zw.offset + (d.first + i) * d.zw.stride];
 

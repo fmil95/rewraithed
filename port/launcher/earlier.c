@@ -340,6 +340,36 @@ static LRESULT CALLBACK load_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     return DefWindowProcW(hwnd, msg, wp, lp);
 }
 
+/* Extracts the prototypes that aren't yet, unless the drive has no room for them and
+ * the user would rather not */
+static void extract(HWND owner, char *report, size_t reportSize, HFONT font, int dpi)
+{
+    char folder[FOLDER_PATH];
+    int needed;
+    int available;
+
+    report[0] = '\0';
+
+    if (!proto_areas_space(&needed, &available, folder, sizeof(folder)))
+    {
+        wchar_t text[1000];
+
+        _snwprintf(text, 1000, L"There isn't enough drive space to unpack the prototypes.\n\nThey need %.1f GB, and the "
+            L"drive of this folder has %.1f GB free:\n%hs\n\nUnpack as many as fit anyway?",
+            needed / 1024.0, available / 1024.0, folder);
+        text[999] = L'\0';
+
+        if (MessageBoxW(owner, text, L"Load Earlier Areas", MB_ICONWARNING | MB_YESNO | MB_DEFBUTTON2) != IDYES)
+        {
+            return;
+        }
+    }
+
+    run_work(owner, L"Load Earlier Areas", L"Looking for prototypes to extract. This can take some minutes "
+        L"the first time: each prototype's disc is unpacked, then its maps are copied out.",
+        L"Looking for the prototypes...", proto_areas_extract, report, reportSize, font, dpi);
+}
+
 /* find_folder's check: the prototypes extracted from the folder chosen */
 typedef struct
 {
@@ -355,9 +385,7 @@ static int extract_again(void *ctx)
     ExtractAgain *a = (ExtractAgain *)ctx;
     char dates[MAX_DATES][PROTO_DATE_SIZE];
 
-    run_work(a->owner, L"Load Earlier Areas", L"Looking for prototypes to extract. This can take some minutes "
-        L"the first time: each prototype's disc is unpacked, then its maps are copied out.",
-        L"Looking at the proto folder...", proto_areas_extract, a->report, a->reportSize, a->font, a->dpi);
+    extract(a->owner, a->report, a->reportSize, a->font, a->dpi);
 
     return proto_areas_dates(dates, MAX_DATES) > 0;
 }
@@ -382,9 +410,7 @@ int earlier_load_dialog(HWND owner, PortSettings *s, HFONT font, int dpi)
         char report[4096];
         wchar_t text[4500];
 
-        run_work(owner, L"Load Earlier Areas", L"Looking for prototypes to extract. This can take some minutes "
-            L"the first time: each prototype's disc is unpacked, then its maps are copied out.",
-            L"Looking at the proto folder...", proto_areas_extract, report, sizeof(report), font, dpi);
+        extract(owner, report, sizeof(report), font, dpi);
 
         ls = state;
         state->dateCount = proto_areas_dates(state->dates, MAX_DATES);
@@ -427,7 +453,7 @@ int earlier_load_dialog(HWND owner, PortSettings *s, HFONT font, int dpi)
 
         if (report[0] != '\0')
         {
-            _snwprintf(text, 4500, L"What was found in the proto folder:\n\n%hs", report);
+            _snwprintf(text, 4500, L"What was found:\n\n%hs", report);
             text[4499] = L'\0';
             MessageBoxW(owner, text, L"Load Earlier Areas", MB_ICONINFORMATION);
         }

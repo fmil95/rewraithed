@@ -37,21 +37,26 @@ with their own 256 x 256 textures.
   16-bit mode | slot. PsyCross's AddSplit (fixup) draws tpage bit 15 from the
   port's RGBA texture for that slot; the RGBA shader discards alpha 0.
 - MEMPACK relocation and AdjustVramCoordsObject skip the external model.
+  STREAM_UpdateObjectPointer also leaves the hit shapes of its instances alone.
+- A model that fades draws its depths first, then blends once per face
+  (port_depth_begin_fade). The PSX way copied the picture for each face.
+- The faces are drawn from both sides and with a depth buffer, as on the
+  Dreamcast, among themselves only (hasm_polygon.h, port/psycross/pgxp.cpp).
+  Sorted as whole faces, parts of Raziel's cape came through its crest at the
+  shoulders. Faces without a size in whole pixels are drawn too: with PGXP they
+  have one, and left holes in the collar.
+- Raziel's vertices at the joints of the arms and legs follow both bones
+  (port_dc_pose). With the chest as well, it came through the cape.
+- Faces with flag 0x10 are the skin under Raziel's cowl: hidden, but for when
+  he devours a soul (razSetCowlNoDraw). The game's own list has PlayStation
+  face numbers, and on this model made holes in the cape and the right knee.
+- All faces get flag 0x1, as on the PlayStation: lit per corner.
 
 ## Open problems
 
-- Holes behind Raziel's right knee. Ruled out: flag 0x10 faces (doubled,
-  no change), cull threshold in DRAW_AnimatedModel_S, alpha, draw order
-  (sortPush), wrong winding, missing faces (both legs closed and
-  symmetric). Current try: also double every face joining two segments
-  (1685 faces) - with that, the game exited by itself after ~120 frames
-  ("exit() called"); doubling every face (2444) made Raziel vanish. Likely a
-  limit on faces or primitives per model to find first.
 - The 0x2000 texture flag (probably alpha / translucency) is not used yet.
 - Kain was not seen in game (no area spawns him); a -spawn test option hung
   when called on the first gameplay frame.
-- Raziel's DC faces lack flag 0x1 (PSX ones have it): a different lighting
-  path in DRAW_AnimatedModel_S.
 
 ## Scripts here
 

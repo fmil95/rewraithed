@@ -173,6 +173,8 @@ BOOL GetFileAttributesExA(const char *, int, void *);
 BOOL CreateDirectoryA(const char *, void *);
 BOOL MoveFileExA(const char *, const char *, DWORD);
 BOOL DeleteFileA(const char *);
+BOOL RemoveDirectoryA(const char *);
+BOOL GetDiskFreeSpaceExA(const char *, void *, void *, void *);
 HANDLE FindFirstFileA(const char *, WIN32_FIND_DATAA *);
 BOOL FindNextFileA(HANDLE, WIN32_FIND_DATAA *);
 BOOL FindClose(HANDLE);
@@ -197,7 +199,7 @@ static inline unsigned long GetLastError(void) { return 0; }
 static inline BOOL SetThreadPriority(HANDLE h, int p) { (void)h; (void)p; return TRUE; }
 typedef struct { DWORD dwOSVersionInfoSize, dwMajorVersion, dwBuildNumber; } OSVERSIONINFOW;
 static inline void *GetProcAddress(HMODULE m, const char *n) { (void)m; (void)n; return NULL; }
-typedef struct { uint64_t QuadPart; } LARGE_INTEGER;
+typedef struct { uint64_t QuadPart; } LARGE_INTEGER, ULARGE_INTEGER;
 BOOL QueryPerformanceCounter(LARGE_INTEGER *);
 BOOL QueryPerformanceFrequency(LARGE_INTEGER *);
 typedef struct PortLock { void *mutex; } CRITICAL_SECTION;

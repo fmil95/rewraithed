@@ -30,9 +30,12 @@ typedef struct
     int dataOffset;
 } CdImage;
 
-void proto_disc_folder(char *out, size_t size)
+int proto_folders(char folders[PROTO_FOLDERS][FOLDER_PATH])
 {
-    game_folder(FOLDER_PROTO, out, size);
+    game_folder_default(FOLDER_PROTO, folders[0], FOLDER_PATH);
+    game_folder(FOLDER_PROTO, folders[1], FOLDER_PATH);
+
+    return (_stricmp(folders[0], folders[1]) == 0) ? 1 : 2;
 }
 
 /* LOAD_HashName; the early (January to February) builds' version counts the
@@ -765,15 +768,13 @@ static int has_date(const char *image, void *ctx)
     return proto_disc_date(image, date, sizeof(date)) && (strcmp(date, (const char *)ctx) == 0);
 }
 
-/* The first disc that `check` takes, in the proto folder or one of its folders. */
-static int search_proto(int (*check)(const char *image, void *ctx), void *ctx, char *image, size_t imageSize, int *sawImage)
+/* The first disc that `check` takes, in `folder` or one of its folders. */
+static int search_folder(const char *folder, int (*check)(const char *image, void *ctx), void *ctx, char *image,
+    size_t imageSize, int *sawImage)
 {
-    char folder[MAX_PATH];
     char pattern[MAX_PATH];
     WIN32_FIND_DATAA found;
     HANDLE h;
-
-    proto_disc_folder(folder, sizeof(folder));
 
     if (each_image(folder, check, ctx, image, imageSize, sawImage))
     {
@@ -809,16 +810,41 @@ static int search_proto(int (*check)(const char *image, void *ctx), void *ctx, c
     return 0;
 }
 
+static int search_proto(int (*check)(const char *image, void *ctx), void *ctx, char *image, size_t imageSize, int *sawImage)
+{
+    char folders[PROTO_FOLDERS][FOLDER_PATH];
+    int count = proto_folders(folders);
+    int i;
+
+    for (i = 0; i < count; i++)
+    {
+        if (search_folder(folders[i], check, ctx, image, imageSize, sawImage))
+        {
+            return 1;
+        }
+    }
+
+    return 0;
+}
+
 int proto_disc_dated(const char *date, char *image, size_t imageSize)
 {
+    char folders[PROTO_FOLDERS][FOLDER_PATH];
     char folder[MAX_PATH];
-    size_t n;
+    int count = proto_folders(folders);
+    int i;
 
-    proto_disc_folder(folder, sizeof(folder));
-    n = strlen(folder);
-    snprintf(folder + n, sizeof(folder) - n, "\\%s", date);
+    for (i = 0; i < count; i++)
+    {
+        snprintf(folder, sizeof(folder), "%s\\%s", folders[i], date);
 
-    return proto_disc_image_in(folder, image, imageSize) || search_proto(has_date, (void *)date, image, imageSize, NULL);
+        if (proto_disc_image_in(folder, image, imageSize))
+        {
+            return 1;
+        }
+    }
+
+    return search_proto(has_date, (void *)date, image, imageSize, NULL);
 }
 
 int proto_disc_locate(ProtoDisc disc, char *image, size_t imageSize, char *problem, size_t problemSize)
@@ -832,9 +858,9 @@ int proto_disc_locate(ProtoDisc disc, char *image, size_t imageSize, char *probl
 
     if ((problem != NULL) && (problemSize > 0))
     {
-        char folder[MAX_PATH];
+        char folder[FOLDER_PATH];
 
-        proto_disc_folder(folder, sizeof(folder));
+        game_folder(FOLDER_PROTO, folder, sizeof(folder));
 
         if (sawImage)
         {

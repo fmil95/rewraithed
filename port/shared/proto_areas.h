@@ -2,9 +2,10 @@
  * Earlier areas: the maps (stream units) of the prototypes of the game.
  *
  * The launcher's "Load Earlier Areas" unpacks each prototype's archive
- * (.7z or .zip, named with its date) in the proto folder next to the game into
- * a folder named by that date (proto\1999-06-18). A disc that is there already can be
- * in any folder: it has its date itself. Then it copies every map of each
+ * (.7z or .zip, named with its date), from the proto folder next to the game or the
+ * one that the user chose, into a folder named by that date in the first one
+ * (proto\1999-06-18). The chosen folder is only read. A disc that is in either one
+ * already can be in any folder: it has its date itself. Then it copies every map of each
  * disc's BIGFILE.DAT to proto\<date>\areas\kain2\area\<area>\bin\<unit>.drm
  * (and .crm, .snf, .smf), and the objects those maps name, with an index of
  * them. The game then serves those
@@ -20,7 +21,8 @@
 
 #define PROTO_UNIT_SIZE 16
 
-/* "<proto folder>\<date>\areas" */
+/* "<proto folder>\<date>\areas", in the proto folder that has them: the one next to
+ * the game, or the one that the user chose (from older versions, which wrote there) */
 void proto_areas_folder(const char *date, char *out, size_t size);
 
 /* Unpacks the archives and extracts the maps of every prototype whose maps
@@ -28,6 +30,11 @@ void proto_areas_folder(const char *date, char *out, size_t size);
  * prototypes have their maps afterwards; `report` says what happened to each. */
 typedef void (*ProtoAreasProgress)(void *ctx, const char *text);
 int proto_areas_extract(ProtoAreasProgress progress, void *ctx, char *report, size_t reportSize);
+
+/* The drive of the proto folder next to the game has the room that
+ * proto_areas_extract takes: 1, or 0. In MB, what is still to be unpacked and extracted
+ * and what is free; and the folder. Any of them may be NULL. */
+int proto_areas_space(int *needed, int *available, char *folder, size_t size);
 
 /* The prototypes whose maps are extracted, oldest first: their dates. */
 int proto_areas_dates(char (*dates)[PROTO_DATE_SIZE], int max);

@@ -22,6 +22,12 @@
  * PsyX_PortExtTexture) instead of from VRAM. The replacement model lives
  * outside the game's memory, so the object relocation and the VRAM moves
  * skip it (port_dc_is_external_model, fixups in MEMPACK.c and VRAM.c).
+ *
+ * These models have layers, such as the cape over the chest, and faces that turn
+ * their back: the Dreamcast draws them with a depth buffer and from both sides. The
+ * PSX sorts whole faces, and parts of a layer came through the next one, so the
+ * drawing code knows these models by their address and does as the Dreamcast
+ * (hasm_is_port_model, port/src/hasm/hasm_polygon.h; port/psycross/pgxp.cpp).
  */
 #include "common.h"
 #include "port/memory_map.h"
@@ -260,209 +266,298 @@ static int dc_convert_texture(TextureMT3 *texture)
     return 1;
 }
 
-/* the segment a vertex belongs to, -1 if none */
-static int dc_vertex_segment(Model *model, int vertex)
+/* --- joints --- */
+
+/* Each vertex moves with one bone, and where a limb bends far the faces between two
+ * bones fold: the cape's hem stood out from the raised arms as a hard corner. The
+ * vertices of a limb whose neighbours are on the next bone of it follow both: half
+ * their own bone, and half those of their neighbours, the nearest ones the most. Not
+ * the chest, which would come through the cape over it. */
+#define DC_VERTEX_BONES 4
+
+typedef struct
 {
-    int s;
+    int vertex;
+    int count;
+    int bone[DC_VERTEX_BONES];          /* the first is its own */
+    float weight[DC_VERTEX_BONES];
+    float position[DC_VERTEX_BONES][3]; /* in the space of each of them */
+} DcJointVertex;
 
-    for (s = 0; s < model->numSegments; s++)
+/* the joints of Raziel's arms and legs: two bones each */
+static const unsigned char dc_raziel_joints[][2] = {
+    { 28, 29 }, { 29, 30 }, { 30, 31 }, { 38, 39 }, { 39, 40 }, { 40, 41 },
+    { 5, 6 }, { 6, 7 }, { 7, 8 }, { 8, 9 }, { 5, 10 }, { 10, 11 }, { 11, 12 }, { 12, 13 },
+};
+
+static Model *dc_joint_model;
+static DcJointVertex *dc_joint_vertices;
+static int dc_joint_count;
+
+/* 1: both are on one limb bone, 2: on two that a joint connects, 0: neither */
+static int dc_connected(int a, int b)
+{
+    int i;
+
+    for (i = 0; i < (int)(sizeof(dc_raziel_joints) / sizeof(dc_raziel_joints[0])); i++)
     {
-        Segment *segment = &model->segmentList[s];
+        int j0 = dc_raziel_joints[i][0];
+        int j1 = dc_raziel_joints[i][1];
 
-        if ((vertex >= segment->firstVertex) && (vertex <= segment->lastVertex))
+        if ((a == b) && ((a == j0) || (a == j1)))
         {
-            return s;
+            return 1;
+        }
+
+        if (((a == j0) && (b == j1)) || ((a == j1) && (b == j0)))
+        {
+            return 2;
         }
     }
 
-    return -1;
+    return 0;
 }
 
-/* Faces drawn from both sides. The Dreamcast's own renderer draws these
- * models without culling, and they were made for it; the PSX drawing code
- * culls faces that turn their back to the camera, and holes opened:
- *  - faces with flag 0x10 (drawn from both sides there, skipped outright by
- *    the PSX drawing code);
- *  - faces joining two segments, which fold over where a joint bends;
- *  - the legs' faces (segments 6 to 13): the back of Raziel's right calf
- *    opened with the others two-sided.
- * Not the rest: the body under the cloak is modelled beneath it, and drawn
- * from both sides its inner side showed through around the neck.
- * Each becomes itself plus a copy wound the other way round with its UVs to
- * match, so that one of the two always faces the camera. The face list is
- * rebuilt, larger, in the port data area (the primitive pools are larger to
- * match, GAMELOOP.c fixups). */
-#define DC_LEG_FIRST 6
-#define DC_LEG_LAST  13
-
-static int dc_two_sided(Model *model, MFace *face)
+static void dc_add_weight(DcJointVertex *joint, int bone, float weight)
 {
-    int s0;
-    int s1;
-    int s2;
+    int i;
 
-    if (face->flags & 0x10)
+    for (i = 0; (i < joint->count) && (joint->bone[i] != bone); i++)
     {
-        return 1;
     }
 
-    s0 = dc_vertex_segment(model, face->face.v0);
-    s1 = dc_vertex_segment(model, face->face.v1);
-    s2 = dc_vertex_segment(model, face->face.v2);
-
-    if ((s1 != s0) || (s2 != s0))
+    if (i == DC_VERTEX_BONES)
     {
-        return 1;
+        i = 0;
+    }
+    else if (i == joint->count)
+    {
+        joint->bone[i] = bone;
+        joint->weight[i] = 0.0f;
+        joint->count++;
     }
 
-    return (s0 >= DC_LEG_FIRST) && (s0 <= DC_LEG_LAST);
+    joint->weight[i] += weight;
 }
 
-/* Raziel's scarf and collar (segments 21 to 27, around his neck) are drawn a
- * little after what lies under them. The Dreamcast draws with a depth
- * buffer, so the chest and shoulders modelled just beneath them never show;
- * the PSX drawing code sorts whole triangles by their average depth, and
- * bits of those bones came through the collar. A face's texture record
- * carries a sort push (TextureMT3.sortPush, eight ordering table steps
- * each): these faces get their own copy of their record with a push towards
- * the camera. */
-#define DC_COLLAR_FIRST 21
-#define DC_COLLAR_LAST  27
-#define DC_COLLAR_PUSH  (-3)
-
-static int dc_in_collar(Model *model, int vertex)
+static void dc_find_joint_vertices(Model *model)
 {
-    int s = dc_vertex_segment(model, vertex);
+    long n = model->numVertices;
+    float (*pivot)[3] = calloc(model->numSegments, sizeof(*pivot));
+    float (*rest)[3] = calloc(n, sizeof(*rest));
+    int *bone = (int *)calloc(n, sizeof(int));
+    unsigned char *neighbours = (unsigned char *)calloc(n * n, 1);
+    DcJointVertex *joints = (DcJointVertex *)calloc(n, sizeof(DcJointVertex));
+    long i;
+    long j;
+    int k;
 
-    return (s >= DC_COLLAR_FIRST) && (s <= DC_COLLAR_LAST);
+    if ((pivot != NULL) && (rest != NULL) && (bone != NULL) && (neighbours != NULL) && (joints != NULL))
+    {
+        /* the model at rest: every bone at its pivot, without a rotation */
+        for (i = 0; i < model->numSegments; i++)
+        {
+            Segment *segment = &model->segmentList[i];
+            int parent = segment->parent;
+
+            pivot[i][0] = segment->px + (((parent >= 0) && (parent < i)) ? pivot[parent][0] : 0.0f);
+            pivot[i][1] = segment->py + (((parent >= 0) && (parent < i)) ? pivot[parent][1] : 0.0f);
+            pivot[i][2] = segment->pz + (((parent >= 0) && (parent < i)) ? pivot[parent][2] : 0.0f);
+
+            for (j = segment->firstVertex; (segment->lastVertex != -1) && (j <= segment->lastVertex) && (j < n); j++)
+            {
+                bone[j] = i;
+                rest[j][0] = pivot[i][0] + model->vertexList[j].vertex.x;
+                rest[j][1] = pivot[i][1] + model->vertexList[j].vertex.y;
+                rest[j][2] = pivot[i][2] + model->vertexList[j].vertex.z;
+            }
+        }
+
+        for (i = 0; i < model->numFaces; i++)
+        {
+            const Face *face = &model->faceList[i].face;
+
+            neighbours[face->v0 * n + face->v1] = neighbours[face->v1 * n + face->v0] = 1;
+            neighbours[face->v1 * n + face->v2] = neighbours[face->v2 * n + face->v1] = 1;
+            neighbours[face->v2 * n + face->v0] = neighbours[face->v0 * n + face->v2] = 1;
+        }
+
+        for (i = 0; i < n; i++)
+        {
+            DcJointVertex *joint = &joints[dc_joint_count];
+            float total = 0.0f;
+            int bends = 0;
+            int pass;
+
+            memset(joint, 0, sizeof(*joint));
+            joint->vertex = i;
+            dc_add_weight(joint, bone[i], 0.5f);
+
+            for (pass = 0; pass < 2; pass++)
+            {
+                for (j = 0; j < n; j++)
+                {
+                    int connected = neighbours[i * n + j] ? dc_connected(bone[i], bone[j]) : 0;
+                    float x = rest[j][0] - rest[i][0];
+                    float y = rest[j][1] - rest[i][1];
+                    float z = rest[j][2] - rest[i][2];
+                    float nearness = 1.0f / fmaxf(sqrtf(x * x + y * y + z * z), 4.0f);
+
+                    if (connected == 0)
+                    {
+                        continue;
+                    }
+
+                    if (pass == 0)
+                    {
+                        total += nearness;
+                        bends |= connected == 2;
+                    }
+                    else
+                    {
+                        dc_add_weight(joint, bone[j], 0.5f * nearness / total);
+                    }
+                }
+            }
+
+            if (!bends)
+            {
+                continue;
+            }
+
+            for (k = 0; k < joint->count; k++)
+            {
+                joint->position[k][0] = rest[i][0] - pivot[joint->bone[k]][0];
+                joint->position[k][1] = rest[i][1] - pivot[joint->bone[k]][1];
+                joint->position[k][2] = rest[i][2] - pivot[joint->bone[k]][2];
+            }
+
+            dc_joint_count++;
+        }
+
+        dc_joint_model = model;
+        dc_joint_vertices = joints;
+        joints = NULL;
+    }
+
+    free(pivot);
+    free(rest);
+    free(bone);
+    free(neighbours);
+    free(joints);
 }
 
-static void dc_push_collar(Model *model, const char *name)
+/* PIPE3D: before the model is drawn with these bones. The vertices at its joints go
+ * to where all their bones take them, in the space of their own bone, so that whatever
+ * draws the model needs to know nothing about it. */
+void port_dc_pose(Model *model, MATRIX *bones)
 {
-    TextureMT3 *copies;
-    long count = 0;
-    long n = 0;
+    int i;
+
+    if ((model != dc_joint_model) || (model == NULL))
+    {
+        return;
+    }
+
+    for (i = 0; i < dc_joint_count; i++)
+    {
+        const DcJointVertex *joint = &dc_joint_vertices[i];
+        const MATRIX *own = &bones[joint->bone[0]];
+        Position *vertex = (Position *)&model->vertexList[joint->vertex].vertex;
+        float m[3][3];
+        float d[3] = { 0.0f, 0.0f, 0.0f };      /* from the own bone's origin, in the world */
+        float result[3];
+        float det;
+        int k;
+        int r;
+
+        for (k = 0; k < joint->count; k++)
+        {
+            const MATRIX *bone = &bones[joint->bone[k]];
+            const float *p = joint->position[k];
+
+            for (r = 0; r < 3; r++)
+            {
+                d[r] += joint->weight[k] * ((bone->m[r][0] * p[0] + bone->m[r][1] * p[1] + bone->m[r][2] * p[2]) / 4096.0f +
+                    (float)(bone->t[r] - own->t[r]));
+            }
+        }
+
+        for (r = 0; r < 3; r++)
+        {
+            m[r][0] = own->m[r][0] / 4096.0f;
+            m[r][1] = own->m[r][1] / 4096.0f;
+            m[r][2] = own->m[r][2] / 4096.0f;
+        }
+
+        /* the inverse, as bones can have a scale */
+        det = m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0]) +
+            m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
+
+        if (fabsf(det) < 0.001f)
+        {
+            memcpy(result, joint->position[0], sizeof(result));
+        }
+        else
+        {
+            result[0] = (d[0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) + d[1] * (m[0][2] * m[2][1] - m[0][1] * m[2][2]) +
+                d[2] * (m[0][1] * m[1][2] - m[0][2] * m[1][1])) / det;
+            result[1] = (d[0] * (m[1][2] * m[2][0] - m[1][0] * m[2][2]) + d[1] * (m[0][0] * m[2][2] - m[0][2] * m[2][0]) +
+                d[2] * (m[0][2] * m[1][0] - m[0][0] * m[1][2])) / det;
+            result[2] = (d[0] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]) + d[1] * (m[0][1] * m[2][0] - m[0][0] * m[2][1]) +
+                d[2] * (m[0][0] * m[1][1] - m[0][1] * m[1][0])) / det;
+        }
+
+        vertex->x = (short)floorf(fmaxf(fminf(result[0], 32000.0f), -32000.0f) + 0.5f);
+        vertex->y = (short)floorf(fmaxf(fminf(result[1], 32000.0f), -32000.0f) + 0.5f);
+        vertex->z = (short)floorf(fmaxf(fminf(result[2], 32000.0f), -32000.0f) + 0.5f);
+    }
+}
+
+/* --- the skin under the cowl --- */
+
+/* Raziel's jaw, throat and shoulders under the cowl come through it when he moves, so
+ * the game hides them until he lowers it to devour a soul. It has a list of their
+ * numbers in the PlayStation model (cowlList, RAZIEL.c). In this one those are parts of
+ * the cape and of the right leg, and the disc marks the skin itself: flag 0x10. */
+#define DC_COVERED_FACES 64
+
+static Model *dc_covered_model;
+static MFace *dc_covered[DC_COVERED_FACES];
+static int dc_covered_count;
+
+static void dc_find_covered_skin(Model *model)
+{
     long i;
 
-    if ((_stricmp(name, "raziel") != 0) || (model->numSegments <= DC_COLLAR_LAST))
-    {
-        return;
-    }
+    dc_covered_model = model;
+    dc_covered_count = 0;
 
-    for (i = 0; i < model->numFaces; i++)
+    for (i = 0; (i < model->numFaces) && (dc_covered_count < DC_COVERED_FACES); i++)
     {
-        MFace *face = &model->faceList[i];
-
-        if ((face->flags & 0x2) && (dc_in_collar(model, face->face.v0) || dc_in_collar(model, face->face.v1) || dc_in_collar(model, face->face.v2)))
+        if (model->faceList[i].flags & 0x10)
         {
-            count++;
-        }
-    }
-
-    if (count == 0)
-    {
-        return;
-    }
-
-    copies = (TextureMT3 *)port_extra_alloc(count * sizeof(TextureMT3));
-
-    if (copies == NULL)
-    {
-        return;
-    }
-
-    for (i = 0; i < model->numFaces; i++)
-    {
-        MFace *face = &model->faceList[i];
-
-        if ((face->flags & 0x2) && (dc_in_collar(model, face->face.v0) || dc_in_collar(model, face->face.v1) || dc_in_collar(model, face->face.v2)))
-        {
-            copies[n] = *(TextureMT3 *)face->color;
-            copies[n].sortPush = DC_COLLAR_PUSH;
-            face->color = (long)(intptr_t)&copies[n];
-            n++;
+            dc_covered[dc_covered_count++] = &model->faceList[i];
         }
     }
 }
 
-static void dc_double_sided_faces(Model *model, const char *name)
+/* razSetCowlNoDraw (RAZLIB.c). Returns 0 for a model that the game's list is for. */
+int port_dc_hide_skin(Model *model, int hide)
 {
-    MFace *faces;
-    TextureMT3 *textures;
-    unsigned char *twoSided;
-    long count = 0;
-    long n;
-    long i;
+    int i;
 
-    twoSided = (unsigned char *)calloc(model->numFaces, 1);
-
-    if (twoSided == NULL)
+    if ((model == NULL) || (model != dc_covered_model))
     {
-        return;
+        return 0;
     }
 
-    for (i = 0; i < model->numFaces; i++)
+    for (i = 0; i < dc_covered_count; i++)
     {
-        if (dc_two_sided(model, &model->faceList[i]))
-        {
-            twoSided[i] = 1;
-            count++;
-        }
+        dc_covered[i]->flags = (dc_covered[i]->flags & ~0x10) | (hide ? 0x10 : 0);
     }
 
-    if (count == 0)
-    {
-        free(twoSided);
-        return;
-    }
-
-    faces = (MFace *)port_extra_alloc((model->numFaces + count) * sizeof(MFace));
-    textures = (TextureMT3 *)port_extra_alloc(count * sizeof(TextureMT3));
-
-    if ((faces == NULL) || (textures == NULL))
-    {
-        printf("[rewraithed] Dreamcast %s: no room for its two-sided faces\n", name);
-        free(twoSided);
-        return;
-    }
-
-    memcpy(faces, model->faceList, model->numFaces * sizeof(MFace));
-    n = model->numFaces;
-
-    for (i = 0; i < model->numFaces; i++)
-    {
-        MFace *face = &faces[i];
-        MFace *back;
-
-        if (!twoSided[i])
-        {
-            continue;
-        }
-
-        face->flags &= ~0x10;
-
-        back = &faces[n++];
-        *back = *face;
-        back->face.v1 = face->face.v2;
-        back->face.v2 = face->face.v1;
-
-        if (face->flags & 0x2)
-        {
-            TextureMT3 *texture = &textures[(back - faces) - model->numFaces];
-
-            *texture = *(TextureMT3 *)face->color;
-            texture->u1 = ((TextureMT3 *)face->color)->u2;
-            texture->v1 = ((TextureMT3 *)face->color)->v2;
-            texture->u2 = ((TextureMT3 *)face->color)->u1;
-            texture->v2 = ((TextureMT3 *)face->color)->v1;
-            back->color = (long)(intptr_t)texture;
-        }
-    }
-
-    model->faceList = faces;
-    model->numFaces = n;
-
-    free(twoSided);
+    return 1;
 }
 
 static int dc_contains(const unsigned char *data, long size, const char *text)
@@ -601,14 +696,18 @@ static Model *dc_load_model(const char *name)
     /* Lit from the vertex normals, as the PlayStation model's faces are (flag
      * 0x1, smooth shading). Without it the drawing code lit each face flat
      * from its face normal, a darker path; the Dreamcast vertex normals are
-     * the game's own normal table, as the PlayStation ones. */
+     * the game's own normal table, as the PlayStation ones. Those with flag 0x10
+     * stay hidden: port_dc_hide_skin. */
     for (i = 0; i < model->numFaces; i++)
     {
         model->faceList[i].flags |= 0x1;
     }
 
-    dc_push_collar(model, name);
-    dc_double_sided_faces(model, name);
+    if ((_stricmp(name, "raziel") == 0) && (model->numSegments > 41))
+    {
+        dc_find_joint_vertices(model);
+        dc_find_covered_skin(model);
+    }
 
     /* the rest of the object file (animations, scripts) stays unused */
     return model;

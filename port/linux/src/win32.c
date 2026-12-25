@@ -13,6 +13,7 @@
 #include <sys/mman.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
 #include <sys/un.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -151,6 +152,23 @@ BOOL DeleteFileA(const char *path)
 {
     char file[MAX_PATH];
     return port_host_path(path, file) && unlink(file) == 0;
+}
+BOOL RemoveDirectoryA(const char *path)
+{
+    char file[MAX_PATH];
+    return port_host_path(path, file) && rmdir(file) == 0;
+}
+BOOL GetDiskFreeSpaceExA(const char *path, void *available, void *total, void *free)
+{
+    char file[MAX_PATH];
+    struct statvfs disk;
+    (void)total, (void)free;
+    if (!port_host_path(path, file) || statvfs(file, &disk) != 0)
+    {
+        return FALSE;
+    }
+    ((ULARGE_INTEGER *)available)->QuadPart = (uint64_t)disk.f_bavail * disk.f_frsize;
+    return TRUE;
 }
 
 typedef struct { struct dirent **items; int count, next; char folder[MAX_PATH], pattern[NAME_MAX + 1]; } Search;

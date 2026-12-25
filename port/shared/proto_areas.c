@@ -23,6 +23,7 @@
 #define MAX_UNITS       1024
 #define MAX_UNIT_NUMBER 400
 #define MAX_OBJECTS     1024
+#define MAX_PROTOTYPES  64
 #define INDEX_NAME      "index.txt"
 #define INDEX_VERSION   4
 
@@ -48,6 +49,8 @@ static const char *const month_names[] = {
     "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec",
 };
 
+static int maps_are_ready(const char *date);
+
 static long le32(const unsigned char *p)
 {
     return (long)((unsigned long)p[0] | ((unsigned long)p[1] << 8) | ((unsigned long)p[2] << 16) | ((unsigned long)p[3] << 24));
@@ -55,10 +58,23 @@ static long le32(const unsigned char *p)
 
 void proto_areas_folder(const char *date, char *out, size_t size)
 {
-    char proto[MAX_PATH];
+    char folders[PROTO_FOLDERS][FOLDER_PATH];
+    int count = proto_folders(folders);
+    int i;
 
-    proto_disc_folder(proto, sizeof(proto));
-    snprintf(out, size, "%s\\%s\\areas", proto, date);
+    for (i = 0; i < count; i++)
+    {
+        char index[MAX_PATH];
+
+        snprintf(index, sizeof(index), "%s\\%s\\areas\\%s", folders[i], date, INDEX_NAME);
+
+        if (GetFileAttributesA(index) != INVALID_FILE_ATTRIBUTES)
+        {
+            break;
+        }
+    }
+
+    snprintf(out, size, "%s\\%s\\areas", folders[(i < count) ? i : 0], date);
 }
 
 static void say(ProtoAreasProgress progress, void *ctx, const char *format, ...)
@@ -194,22 +210,111 @@ static int unpack(const char *archive, const char *folder)
     return 0;
 }
 
-static void unpack_archives(ProtoAreasProgress progress, void *ctx, char *report, size_t reportSize)
+/* That day's disc is unpacked already, in one of the proto folders. */
+static int is_unpacked(const char *date)
+{
+    char folders[PROTO_FOLDERS][FOLDER_PATH];
+    char folder[MAX_PATH];
+    char image[MAX_PATH];
+    int count = proto_folders(folders);
+    int i;
+
+    for (i = 0; i < count; i++)
+    {
+        snprintf(folder, sizeof(folder), "%s\\%s", folders[i], date);
+
+        if (proto_disc_image_in(folder, image, sizeof(image)))
+        {
+            return 1;
+        }
+    }
+
+    return 0;
+}
+
+/* Moves the files of a folder to another one, or deletes them if `to` is NULL,
+ * and removes the folder. */
+static void empty_folder(const char *from, const char *to)
+{
+    char path[MAX_PATH];
+    char target[MAX_PATH];
+    WIN32_FIND_DATAA found;
+    HANDLE h;
+
+    snprintf(path, sizeof(path), "%s\\*", from);
+    h = FindFirstFileA(path, &found);
+
+    if (h == INVALID_HANDLE_VALUE)
+    {
+        return;
+    }
+
+    do
+    {
+        if (found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
+        {
+            continue;
+        }
+
+        snprintf(path, sizeof(path), "%s\\%s", from, found.cFileName);
+
+        if (to != NULL)
+        {
+            snprintf(target, sizeof(target), "%s\\%s", to, found.cFileName);
+            MoveFileExA(path, target, MOVEFILE_REPLACE_EXISTING);
+        }
+        else
+        {
+            DeleteFileA(path);
+        }
+    } while (FindNextFileA(h, &found));
+
+    FindClose(h);
+    RemoveDirectoryA(from);
+}
+
+/* Unpacks into "<proto>\<date>.part" first: an image cut short, by a full drive for
+ * one, would be taken for the disc from then on. */
+static int unpack_disc(const char *archive, const char *proto, const char *date)
+{
+    char part[MAX_PATH];
+    char folder[MAX_PATH];
+    char image[MAX_PATH];
+
+    snprintf(folder, sizeof(folder), "%s\\%s", proto, date);
+    snprintf(part, sizeof(part), "%s.part", folder);
+    empty_folder(part, NULL);
+    CreateDirectoryA(proto, NULL);
+    CreateDirectoryA(part, NULL);
+
+    if (!unpack(archive, part) || !proto_disc_image_in(part, image, sizeof(image)))
+    {
+        empty_folder(part, NULL);
+        return 0;
+    }
+
+    CreateDirectoryA(folder, NULL);
+    empty_folder(part, folder);
+
+    return proto_disc_image_in(folder, image, sizeof(image));
+}
+
+/* Calls `each` with every archive in the proto folders. `date` is "" if its name has none. */
+static void each_archive(void (*each)(void *ctx, const char *path, const char *name, const char *date), void *ctx)
 {
     static const char *const patterns[] = { "*.7z", "*.zip" };
-    char proto[MAX_PATH];
-    int p;
+    char folders[PROTO_FOLDERS][FOLDER_PATH];
+    int count = proto_folders(folders);
+    int i;
 
-    proto_disc_folder(proto, sizeof(proto));
-
-    for (p = 0; p < 2; p++)
+    for (i = 0; i < count * 2; i++)
     {
-        char pattern[MAX_PATH];
+        char path[MAX_PATH];
         WIN32_FIND_DATAA found;
         HANDLE h;
 
-        snprintf(pattern, sizeof(pattern), "%s\\%s", proto, patterns[p]);
-        h = FindFirstFileA(pattern, &found);
+        snprintf(path, sizeof(path), "%s\\%s", folders[i / 2], patterns[i % 2]);
+        h = FindFirstFileA(path, &found);
 
         if (h == INVALID_HANDLE_VALUE)
         {
@@ -219,35 +324,140 @@ static void unpack_archives(ProtoAreasProgress progress, void *ctx, char *report
         do
         {
             char date[PROTO_DATE_SIZE];
-            char folder[MAX_PATH];
-            char archive[MAX_PATH];
-            char image[MAX_PATH];
 
             if (!archive_date(found.cFileName, date, sizeof(date)))
             {
-                append(report, reportSize, "%s: no date in its name, left alone.\n", found.cFileName);
-                continue;
+                date[0] = '\0';
             }
 
-            snprintf(folder, sizeof(folder), "%s\\%s", proto, date);
-            snprintf(archive, sizeof(archive), "%s\\%s", proto, found.cFileName);
-
-            if (proto_disc_image_in(folder, image, sizeof(image)))
-            {
-                continue;
-            }
-
-            say(progress, ctx, "Unpacking %s...", found.cFileName);
-            CreateDirectoryA(folder, NULL);
-
-            if (!unpack(archive, folder) || !proto_disc_image_in(folder, image, sizeof(image)))
-            {
-                append(report, reportSize, "%s: could not be unpacked.\n", found.cFileName);
-            }
+            snprintf(path, sizeof(path), "%s\\%s", folders[i / 2], found.cFileName);
+            each(ctx, path, found.cFileName, date);
         } while (FindNextFileA(h, &found));
 
         FindClose(h);
     }
+}
+
+typedef struct
+{
+    ProtoAreasProgress progress;
+    void *ctx;
+    char *report;
+    size_t reportSize;
+} Unpacking;
+
+static void unpack_archive(void *ctx, const char *path, const char *name, const char *date)
+{
+    Unpacking *u = (Unpacking *)ctx;
+    char folders[PROTO_FOLDERS][FOLDER_PATH];
+
+    if (date[0] == '\0')
+    {
+        append(u->report, u->reportSize, "%s: no date in its name, left alone.\n", name);
+        return;
+    }
+
+    if (is_unpacked(date))
+    {
+        return;
+    }
+
+    say(u->progress, u->ctx, "Unpacking %s...", name);
+    proto_folders(folders);
+
+    if (!unpack_disc(path, folders[0], date))
+    {
+        append(u->report, u->reportSize, "%s: could not be unpacked%s.\n", name,
+            proto_areas_space(NULL, NULL, NULL, 0) ? "" : " (the drive has too little free space)");
+    }
+}
+
+/* What each prototype takes: its disc unpacked, and its maps. In MB */
+static const struct
+{
+    const char *date;
+    int disc;
+    int maps;
+} disc_sizes[] = {
+    { "1999-01-23", 149, 117 }, { "1999-02-04", 234, 123 }, { "1999-02-16", 241, 126 }, { "1999-04-14", 485, 135 },
+    { "1999-05-12", 607, 146 }, { "1999-06-01", 594, 147 }, { "1999-06-10", 669, 148 }, { "1999-06-18", 655, 133 },
+};
+
+#define LARGEST_DISC 700    /* for any other one */
+#define LARGEST_MAPS 150
+
+typedef struct
+{
+    char dates[MAX_PROTOTYPES][PROTO_DATE_SIZE];
+    int count;
+    int megabytes;
+} Space;
+
+static void add_space(void *ctx, const char *path, const char *name, const char *date)
+{
+    Space *space = (Space *)ctx;
+    int disc = LARGEST_DISC;
+    int maps = LARGEST_MAPS;
+    int i;
+
+    (void)path;
+    (void)name;
+
+    /* once if both folders have it */
+    for (i = 0; (i < space->count) && (strcmp(space->dates[i], date) != 0); i++)
+    {
+    }
+
+    if ((date[0] == '\0') || (i < space->count) || (space->count >= MAX_PROTOTYPES))
+    {
+        return;
+    }
+
+    snprintf(space->dates[space->count++], PROTO_DATE_SIZE, "%s", date);
+
+    for (i = 0; i < (int)(sizeof(disc_sizes) / sizeof(disc_sizes[0])); i++)
+    {
+        if (strcmp(disc_sizes[i].date, date) == 0)
+        {
+            disc = disc_sizes[i].disc;
+            maps = disc_sizes[i].maps;
+        }
+    }
+
+    space->megabytes += (is_unpacked(date) ? 0 : disc) + (maps_are_ready(date) ? 0 : maps);
+}
+
+int proto_areas_space(int *needed, int *available, char *folder, size_t size)
+{
+    char folders[PROTO_FOLDERS][FOLDER_PATH];
+    ULARGE_INTEGER bytes;
+    Space space;
+    int megabytes;
+
+    memset(&space, 0, sizeof(space));
+    each_archive(add_space, &space);
+    proto_folders(folders);
+    CreateDirectoryA(folders[0], NULL);
+
+    /* a drive that does not say is taken to have it */
+    megabytes = GetDiskFreeSpaceExA(folders[0], &bytes, NULL, NULL) ? (int)(bytes.QuadPart >> 20) : space.megabytes;
+
+    if (needed != NULL)
+    {
+        *needed = space.megabytes;
+    }
+
+    if (available != NULL)
+    {
+        *available = megabytes;
+    }
+
+    if (folder != NULL)
+    {
+        snprintf(folder, size, "%s", folders[0]);
+    }
+
+    return megabytes >= space.megabytes;
 }
 
 /* --- maps --- */
@@ -559,6 +769,9 @@ static int compare_units(const void *a, const void *b)
 }
 
 /* data as a file of the areas folder, and its index line */
+/* a file of the prototype being extracted could not be written */
+static int write_failed;
+
 static int write_file(const char *folder, const char *path, const char *kind, FILE *index,
     const unsigned char *data, long size)
 {
@@ -576,10 +789,12 @@ static int write_file(const char *folder, const char *path, const char *kind, FI
         ok = 1;
     }
 
-    if (f != NULL)
+    if ((f != NULL) && (fclose(f) != 0))
     {
-        fclose(f);
+        ok = 0;
     }
+
+    write_failed |= !ok;
 
     return ok;
 }
@@ -678,10 +893,12 @@ static int copy_file(ProtoBigFile *bf, const char *folder, const char *path, con
         ok = 1;
     }
 
-    if (f != NULL)
+    if ((f != NULL) && (fclose(f) != 0))
     {
-        fclose(f);
+        ok = 0;
     }
+
+    write_failed |= !ok;
 
     if (keep != NULL)
     {
@@ -696,10 +913,11 @@ static int copy_file(ProtoBigFile *bf, const char *folder, const char *path, con
     return ok;
 }
 
-/* the maps of one prototype's disc image into proto\<date>\areas */
+/* the maps of one prototype's disc image into proto\<date>\areas, next to the game */
 static int extract_maps(const char *date, const char *image, ProtoAreasProgress progress, void *ctx,
     char *report, size_t reportSize)
 {
+    char folders[PROTO_FOLDERS][FOLDER_PATH];
     char folder[MAX_PATH];
     char indexPath[MAX_PATH];
     char tempPath[MAX_PATH];
@@ -765,11 +983,13 @@ static int extract_maps(const char *date, const char *image, ProtoAreasProgress 
 
     qsort(s->units, s->unitCount, PROTO_UNIT_SIZE, compare_units);
 
-    proto_areas_folder(date, folder, sizeof(folder));
+    proto_folders(folders);
+    snprintf(folder, sizeof(folder), "%s\\%s\\areas", folders[0], date);
     snprintf(indexPath, sizeof(indexPath), "%s\\%s", folder, INDEX_NAME);
     snprintf(tempPath, sizeof(tempPath), "%s\\%s.part", folder, INDEX_NAME);
     make_folders(tempPath);
 
+    write_failed = 0;
     index = fopen(tempPath, "w");
 
     if (index == NULL)
@@ -875,7 +1095,17 @@ static int extract_maps(const char *date, const char *image, ProtoAreasProgress 
 
     fprintf(index, "version %d\n", INDEX_VERSION);
     fprintf(index, "format %d\n", format);
-    fclose(index);
+
+    /* without its index, it is extracted again the next time */
+    if ((fclose(index) != 0) || write_failed)
+    {
+        append(report, reportSize, "%s: its maps could not be written to %s. Is the drive full?\n", date, folder);
+        DeleteFileA(tempPath);
+        proto_bigfile_close(bf);
+        free(s);
+        return 0;
+    }
+
     MoveFileExA(tempPath, indexPath, MOVEFILE_REPLACE_EXISTING);
 
     if (!format)
@@ -923,54 +1153,72 @@ static int maps_are_ready(const char *date)
     return (version >= INDEX_VERSION) && (proto_areas_read(date, NULL, NULL, NULL) >= 0);
 }
 
-int proto_areas_extract(ProtoAreasProgress progress, void *ctx, char *report, size_t reportSize)
+/* the maps of every disc in a proto folder that aren't extracted yet */
+static void extract_folder(const char *proto, ProtoAreasProgress progress, void *ctx, char *report, size_t reportSize)
 {
-    char proto[MAX_PATH];
     char pattern[MAX_PATH];
     WIN32_FIND_DATAA found;
     HANDLE h;
+
+    snprintf(pattern, sizeof(pattern), "%s\\*", proto);
+    h = FindFirstFileA(pattern, &found);
+
+    if (h == INVALID_HANDLE_VALUE)
+    {
+        return;
+    }
+
+    do
+    {
+        char image[MAX_PATH];
+        char path[MAX_PATH];
+        char date[PROTO_DATE_SIZE];
+        int dated = archive_date(found.cFileName, date, sizeof(date)) && (strcmp(date, found.cFileName) == 0);
+
+        snprintf(path, sizeof(path), "%s\\%s", proto, found.cFileName);
+
+        /* a disc can also be in the proto folder itself */
+        if (!(found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
+        {
+            snprintf(image, sizeof(image), "%s", path);
+            dated = 0;
+        }
+        else if ((found.cFileName[0] == '.') || !proto_disc_image_in(path, image, sizeof(image)))
+        {
+            continue;
+        }
+
+        /* a folder named by its date is that prototype's. For any other name, the disc has the date */
+        if ((dated || proto_disc_date(image, date, sizeof(date))) && !maps_are_ready(date))
+        {
+            extract_maps(date, image, progress, ctx, report, reportSize);
+        }
+    } while (FindNextFileA(h, &found));
+
+    FindClose(h);
+}
+
+int proto_areas_extract(ProtoAreasProgress progress, void *ctx, char *report, size_t reportSize)
+{
+    char folders[PROTO_FOLDERS][FOLDER_PATH];
+    int count = proto_folders(folders);
+    Unpacking u;
+    int i;
 
     if ((report != NULL) && (reportSize > 0))
     {
         report[0] = '\0';
     }
 
-    unpack_archives(progress, ctx, report, reportSize);
+    u.progress = progress;
+    u.ctx = ctx;
+    u.report = report;
+    u.reportSize = reportSize;
+    each_archive(unpack_archive, &u);
 
-    proto_disc_folder(proto, sizeof(proto));
-    snprintf(pattern, sizeof(pattern), "%s\\*", proto);
-    h = FindFirstFileA(pattern, &found);
-
-    if (h != INVALID_HANDLE_VALUE)
+    for (i = 0; i < count; i++)
     {
-        do
-        {
-            char image[MAX_PATH];
-            char path[MAX_PATH];
-            char date[PROTO_DATE_SIZE];
-            int dated = archive_date(found.cFileName, date, sizeof(date)) && (strcmp(date, found.cFileName) == 0);
-
-            snprintf(path, sizeof(path), "%s\\%s", proto, found.cFileName);
-
-            /* a disc can also be in the proto folder itself */
-            if (!(found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
-            {
-                snprintf(image, sizeof(image), "%s", path);
-                dated = 0;
-            }
-            else if ((found.cFileName[0] == '.') || !proto_disc_image_in(path, image, sizeof(image)))
-            {
-                continue;
-            }
-
-            /* a folder named by its date is that prototype's. For any other name, the disc has the date */
-            if ((dated || proto_disc_date(image, date, sizeof(date))) && !maps_are_ready(date))
-            {
-                extract_maps(date, image, progress, ctx, report, reportSize);
-            }
-        } while (FindNextFileA(h, &found));
-
-        FindClose(h);
+        extract_folder(folders[i], progress, ctx, report, reportSize);
     }
 
     return proto_areas_dates(NULL, 0);
@@ -983,51 +1231,57 @@ static int compare_dates(const void *a, const void *b)
 
 int proto_areas_dates(char (*dates)[PROTO_DATE_SIZE], int max)
 {
-    char proto[MAX_PATH];
-    char pattern[MAX_PATH];
-    WIN32_FIND_DATAA found;
-    HANDLE h;
+    char folders[PROTO_FOLDERS][FOLDER_PATH];
+    char all[MAX_PROTOTYPES][PROTO_DATE_SIZE];
+    int folderCount = proto_folders(folders);
     int count = 0;
+    int i;
 
-    proto_disc_folder(proto, sizeof(proto));
-    snprintf(pattern, sizeof(pattern), "%s\\*", proto);
-    h = FindFirstFileA(pattern, &found);
-
-    if (h == INVALID_HANDLE_VALUE)
+    for (i = 0; i < folderCount; i++)
     {
-        return 0;
+        char path[MAX_PATH];
+        WIN32_FIND_DATAA found;
+        HANDLE h;
+
+        snprintf(path, sizeof(path), "%s\\*", folders[i]);
+        h = FindFirstFileA(path, &found);
+
+        if (h == INVALID_HANDLE_VALUE)
+        {
+            continue;
+        }
+
+        do
+        {
+            int k;
+
+            if (!(found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || (found.cFileName[0] == '.') ||
+                (strlen(found.cFileName) >= PROTO_DATE_SIZE))
+            {
+                continue;
+            }
+
+            snprintf(path, sizeof(path), "%s\\%s\\areas\\%s", folders[i], found.cFileName, INDEX_NAME);
+
+            /* once if both folders have it */
+            for (k = 0; (k < count) && (strcmp(all[k], found.cFileName) != 0); k++)
+            {
+            }
+
+            if ((k == count) && (count < MAX_PROTOTYPES) && (GetFileAttributesA(path) != INVALID_FILE_ATTRIBUTES))
+            {
+                snprintf(all[count++], PROTO_DATE_SIZE, "%s", found.cFileName);
+            }
+        } while (FindNextFileA(h, &found));
+
+        FindClose(h);
     }
 
-    do
+    qsort(all, count, PROTO_DATE_SIZE, compare_dates);
+
+    for (i = 0; (dates != NULL) && (i < count) && (i < max); i++)
     {
-        char index[MAX_PATH];
-
-        if (!(found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || (found.cFileName[0] == '.') ||
-            (strlen(found.cFileName) >= PROTO_DATE_SIZE))
-        {
-            continue;
-        }
-
-        snprintf(index, sizeof(index), "%s\\%s\\areas\\%s", proto, found.cFileName, INDEX_NAME);
-
-        if (GetFileAttributesA(index) == INVALID_FILE_ATTRIBUTES)
-        {
-            continue;
-        }
-
-        if ((dates != NULL) && (count < max))
-        {
-            snprintf(dates[count], PROTO_DATE_SIZE, "%s", found.cFileName);
-        }
-
-        count++;
-    } while (FindNextFileA(h, &found));
-
-    FindClose(h);
-
-    if (dates != NULL)
-    {
-        qsort(dates, (count < max) ? count : max, PROTO_DATE_SIZE, compare_dates);
+        snprintf(dates[i], PROTO_DATE_SIZE, "%s", all[i]);
     }
 
     return count;

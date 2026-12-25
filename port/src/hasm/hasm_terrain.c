@@ -514,6 +514,8 @@ unsigned long *DRAW_DisplayPolytopeList_S(PolytopeList *polytopeList, Terrain *t
     d.vertices = terrain->vertexList;
     d.textures = (const char *)terrain->StartTextureList;
     d.out.ot = drawot;
+    d.out.hasCornerDepth = 0;
+    d.out.fade = 0;
     d.out.prim = (unsigned int *)primPool->nextPrim;
 
     gte_SetRotMatrix(camera->core.wcTransform);

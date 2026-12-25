@@ -1,6 +1,7 @@
 /*
  * The prototypes' discs (CD images: .bin, .img, or a .cue naming one) in the
- * "proto" folder next to the executables. They have what the July build lacks.
+ * "proto" folder next to the executables, or in the folder that the user chose
+ * for them. They have what the July build lacks.
  * The April 14, 1999 disc has the Spirit Glyph's cast and icon
  * (port/src/mod_files.c), the snow canyon and the way to the Oracle's Cave. The
  * February 4, 1999 disc has the canyon's entrance and the Undercity's pipe. The
@@ -12,8 +13,13 @@
 
 #include <stddef.h>
 
-/* "<folder of the running exe>\proto" */
-void proto_disc_folder(char *out, size_t size);
+#include "game_folders.h"  /* FOLDER_PATH */
+
+/* The folders where the prototypes are looked for: "<folder of the running exe>\proto",
+ * and the one that the user chose, if any ([Folders] in rewraithed.ini). Returns how
+ * many. Only the first one is written to: the other is the user's own. */
+#define PROTO_FOLDERS 2
+int proto_folders(char folders[PROTO_FOLDERS][FOLDER_PATH]);
 
 /* LOAD_HashName: the bigfile hash of a path like \kain2\object\x\x.crm */
 long proto_hash_name(const char *path);
@@ -33,7 +39,7 @@ const char *proto_disc_name(ProtoDisc disc);
 /* the disc with the date "1999-04-14", or PROTO_DISC_COUNT */
 ProtoDisc proto_disc_by_date(const char *date);
 
-/* That disc in the proto folder or one of its folders. 1 and its image's path,
+/* That disc in a proto folder or one of its folders. 1 and its image's path,
  * or 0 and what is wrong. Both buffers may be NULL. Files of its BIGFILE.DAT
  * that no other build has tell which disc it is. */
 int proto_disc_locate(ProtoDisc disc, char *image, size_t imageSize, char *problem, size_t problemSize);
@@ -44,7 +50,7 @@ int proto_disc_locate(ProtoDisc disc, char *image, size_t imageSize, char *probl
 int proto_disc_date(const char *image, char *date, size_t size);
 
 /* The disc of that day: 1 and its image's path. The folder with that name comes first,
- * then any disc with that date in the proto folder or one of its folders. */
+ * then any disc with that date in a proto folder or one of its folders. */
 int proto_disc_dated(const char *date, char *image, size_t imageSize);
 
 /* A file of an image's BIGFILE.DAT by its game path: malloc'd, NULL if

@@ -184,10 +184,14 @@ static void draw_part(Drawing *d, const MFace *face, const Corner *c0, const Cor
 
     gte_nclip();
 
-    if ((int)MFC2(24) >= 0)
+    if (!d->out.hasCornerDepth && ((int)MFC2(24) >= 0))
     {
         return;
     }
+
+    d->out.cornerDepth[0] = MFC2(17);
+    d->out.cornerDepth[1] = MFC2(18);
+    d->out.cornerDepth[2] = MFC2(19);
 
     inFog = MFC2(8) != 0;
     depth = part_depth(face);
@@ -233,17 +237,20 @@ static void draw_part(Drawing *d, const MFace *face, const Corner *c0, const Cor
         break;
 
     default:
+        d->out.fade = (d->out.hasCornerDepth && !inFog) ? modelFadeValue : 0;
         draw_gouraud_textured(&d->out, depth, texture, c, blend, inFog);
 
         if (inFog)
         {
             hasm_draw_fog(&d->out, depth);
         }
-        else if (modelFadeValue != 0)
+        else if ((modelFadeValue != 0) && (d->out.fade == 0))
         {
             gte_lddp(modelFadeValue);
             hasm_draw_background(&d->out, depth);
         }
+
+        d->out.fade = 0;
         break;
     }
 }
@@ -371,6 +378,8 @@ unsigned long *DRAW_SplitModel_S(Model *model, Instance *instance, VertexPool *t
     d.pool = textexPool;
     d.out.ot = ot;
     d.out.prim = (unsigned int *)primPool->nextPrim;
+    d.out.hasCornerDepth = hasm_is_port_model(model);
+    d.out.fade = 0;
 
     gte_SetRotMatrix(transform);
     gte_SetTransMatrix(transform);

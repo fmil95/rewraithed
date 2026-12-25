@@ -132,6 +132,9 @@ no longer applies:
 - `PIPE3D.c`: `port_frame30`, the speed of animated textures.
 - `LIBGTE.C` (PsyCross): `MulMatrix` and `MulMatrix2`.
 
+The Dreamcast models take paths of their own (`hasm_is_port_model`): no culling, and a depth
+buffer. `test_hasm` does not cover those.
+
 After a change run `test_hasm`. It covers the calls for the Reaver's light and the time of day
 with stand-ins, but not what `qol.c` and `uncut_daylight.c` do in them, nor PGXP. Check
 those in the game.

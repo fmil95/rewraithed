@@ -190,6 +190,13 @@ static void draw_textured(Drawing *d, const Corners *c, int small)
     if (d->fade)
     {
         color = (color & ~COLOR_RAW) | COLOR_BLENDED;
+
+        if (d->out.hasCornerDepth && !blended)
+        {
+            /* the renderer darkens the picture behind it */
+            d->out.fade = modelFadeValue;
+            hasHoles = 0;
+        }
     }
 
     if (small || !(face->flags & FACE_GOURAUD))
@@ -212,6 +219,7 @@ static void draw_textured(Drawing *d, const Corners *c, int small)
 
         if (color0 & color1 & color2 & COLOR_NO_TEXTURE)
         {
+            d->out.fade = 0;
             draw_untextured(d, c);
             return;
         }
@@ -225,7 +233,11 @@ static void draw_textured(Drawing *d, const Corners *c, int small)
         }
     }
 
-    if (d->fade && !blended && !hasHoles)
+    if (d->out.fade != 0)
+    {
+        d->out.fade = 0;
+    }
+    else if (d->fade && !blended && !hasHoles)
     {
         hasm_draw_background(&d->out, c->depth);
     }
@@ -307,12 +319,15 @@ int *DRAW_AnimatedModel_S(Model *model, PVertex *poolVertex, PrimPool *primPool,
 {
     Drawing d;
     int inFog = (modelFadeValue == 0) && (depthQFogFar >= depthQBlendStart) && (MFC2(8) != 0);
+    int isPort = hasm_is_port_model(model);
     int i;
 
     d.modelVertices = model->vertexList;
     d.colors = (const unsigned int *)vertexColor;
     d.out.ot = ot;
     d.out.prim = (unsigned int *)primPool->nextPrim;
+    d.out.hasCornerDepth = isPort;
+    d.out.fade = 0;
     d.fade = modelFadeValue != 0;
 
     if ((model->numFaces != 0) && d.fade)
@@ -347,10 +362,22 @@ int *DRAW_AnimatedModel_S(Model *model, PVertex *poolVertex, PrimPool *primPool,
             size = -size;
         }
 
+        if (isPort)
+        {
+            /* From both sides, always with the light of the corners: that of the face is
+             * for its front. Also without a size: that is in whole pixels, and with PGXP
+             * a thin face has one between them. */
+            size = -0x10000;
+        }
+
         if ((size >= -1) || hasm_off_screen())
         {
             continue;
         }
+
+        d.out.cornerDepth[0] = v0->otz;
+        d.out.cornerDepth[1] = v1->otz;
+        d.out.cornerDepth[2] = v2->otz;
 
         c.face = face;
         c.texture = NULL;

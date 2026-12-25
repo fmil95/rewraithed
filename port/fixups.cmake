@@ -526,7 +526,7 @@ game_fixup(Game/DRAW.c
 # PGXP off, and the edges of the opaque polygons come first with it on.
 psycross_fixup(gpu/PsyX_GPU.cpp
     FIND    "\tfor (int i = 1; i <= g_splitIndex; i++)\n\t\tDrawSplit(g_splits[i]);\n"
-    REPLACE "\tint draw;\n\n\tfor (int pass = 0; (draw = port_pgxp_pass(pass, g_vertexBuffer, g_vertexIndex)) != 0; pass++)\n\t{\n\t\tfor (int i = 1; i <= g_splitIndex; i++)\n\t\t{\n\t\t\tif ((draw != PORT_PGXP_OPAQUE) || (g_splits[i].blendMode == BM_NONE))\n\t\t\t\tDrawSplit(g_splits[i]);\n\t\t}\n\t}\n")
+    REPLACE "\tint draw;\n\n\tfor (int pass = 0; (draw = port_pgxp_pass(pass, g_vertexBuffer, g_vertexIndex)) != 0; pass++)\n\t{\n\t\tbool fades = false;\n\n\t\tfor (int i = 1; i <= g_splitIndex; i++)\n\t\t{\n\t\t\tif (g_splits[i].portFade && !fades && (draw != PORT_PGXP_OPAQUE))\n\t\t\t{\n\t\t\t\t// the depths of a model that fades, before any of it\n\t\t\t\tfades = true;\n\t\t\t\tport_depth_only(1);\n\n\t\t\t\tfor (int j = i; j <= g_splitIndex; j++)\n\t\t\t\t{\n\t\t\t\t\tif (g_splits[j].portFade)\n\t\t\t\t\t\tDrawSplit(g_splits[j]);\n\t\t\t\t}\n\n\t\t\t\tport_depth_only(0);\n\t\t\t}\n\n\t\t\tif ((draw != PORT_PGXP_OPAQUE) || ((g_splits[i].blendMode == BM_NONE) && !g_splits[i].portDepth))\n\t\t\t\tDrawSplit(g_splits[i]);\n\t\t}\n\t}\n")
 
 # PGXP: a slot for each shader input. The linker gives an input without one
 # any free number, and the vertex buffer then feeds the wrong slot.
@@ -544,7 +544,30 @@ psycross_fixup(render/PsyX_render.cpp
 # 0 is no exact position.
 psycross_fixup(render/PsyX_render.cpp
     FIND    "\"\tgl_Position = Projection * vec4(a_position.xy, 0.0, 1.0);\\n\""
-    REPLACE "\"\tgl_Position = Projection * (a_zw.z > 0.0 ? vec4(a_zw.xy, 0.0, a_zw.z) : vec4(a_position.xy, 0.0, 1.0));\\n\"")
+    REPLACE "\"\tgl_Position = Projection * (a_zw.z > 0.0 ? vec4(a_zw.xy, 0.0, a_zw.z) : vec4(a_position.xy, 0.0, 1.0));\\n\"\\\n\t\t\"\tif (a_zw.w > 1.0) gl_Position.z = (1.0 - 128.0 / a_zw.w) * gl_Position.w;\\n\"")
+
+# The depth buffer, for the polygons that have depths (port/psycross/pgxp.cpp): the
+# Dreamcast models'. They are batches of their own. All others neither test nor
+# write it. A slot of `a_zw` that is off reads 1 in w, so depths are above 1.
+psycross_fixup(gpu/PsyX_GPU.cpp
+    FIND    "\t\tAddSplit(semiTrans, false);\n\n\t\tGrVertex* firstVertex = &g_vertexBuffer[g_vertexIndex];\n\t\tMakeVertexTriangle("
+    REPLACE "\t\tAddSplit(semiTrans, false, &poly->x0);\n\n\t\tGrVertex* firstVertex = &g_vertexBuffer[g_vertexIndex];\n\t\tMakeVertexTriangle(")
+
+psycross_fixup(gpu/PsyX_GPU.cpp
+    FIND    "\t\tAddSplit(semiTrans, true);\n\n\t\tGrVertex* firstVertex = &g_vertexBuffer[g_vertexIndex];\n\t\tMakeVertexTriangle("
+    REPLACE "\t\tAddSplit(semiTrans, true, &poly->x0);\n\n\t\tGrVertex* firstVertex = &g_vertexBuffer[g_vertexIndex];\n\t\tMakeVertexTriangle(")
+
+psycross_fixup(gpu/PsyX_GPU.cpp
+    FIND    "\t\t\tAddSplit(semiTrans, true);\n\n\t\t\tGrVertex* firstVertex = &g_vertexBuffer[g_vertexIndex];\n\t\t\tMakeVertexTriangle("
+    REPLACE "\t\t\tAddSplit(semiTrans, true, &poly->x0);\n\n\t\t\tGrVertex* firstVertex = &g_vertexBuffer[g_vertexIndex];\n\t\t\tMakeVertexTriangle(")
+
+psycross_fixup(gpu/PsyX_GPU.cpp
+    FIND    "\tGR_DrawTriangles(split.startVertex, split.numVerts / 3);\n"
+    REPLACE "\tport_depth_test(split.portDepth);\n\n\tif (split.portFade)\n\t\tport_depth_begin_fade(split.portFade);\n\n\tGR_DrawTriangles(split.startVertex, split.numVerts / 3);\n\n\tif (split.portFade)\n\t\tport_depth_end_fade();\n\n\tport_depth_test(0);\n")
+
+psycross_fixup(render/PsyX_render.cpp
+    FIND    "\tSDL_GL_SetAttribute(SDL_GL_STENCIL_SIZE, 1);\n"
+    REPLACE "\tSDL_GL_SetAttribute(SDL_GL_STENCIL_SIZE, 1);\n\tSDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);\n")
 
 # Alternate keys, the mouse and the debug menu key (port/psycross), on top
 # of the keyboard.
@@ -601,14 +624,39 @@ game_fixup(Game/MEMPACK.c
     FIND    "            if (instance->object == oldObject)\n            {\n                instance->anim.modelData = (Model *)OFFSET_DATA(instance->anim.modelData, offset);\n            }\n"
     REPLACE "            extern int port_dc_is_external_model(Model *model);\n\n            if ((instance->object == oldObject) && !port_dc_is_external_model(instance->anim.modelData))\n            {\n                instance->anim.modelData = (Model *)OFFSET_DATA(instance->anim.modelData, offset);\n            }\n")
 
+# ... nor the hit shapes that each instance points to: Kain's then were anywhere in
+# memory once his object had moved. By where they are, as F11 changes the model.
+game_fixup(Game/STREAM.c
+    FIND    "                                instance->hModelList[i].hPrimList[d].data.hsphere = (HSphere *)OFFSET_DATA("
+    REPLACE "                                if (!IN_BOUNDS(instance->hModelList[i].hPrimList[d].data.hsphere, oldObject, (intptr_t)oldObject + sizeOfObject))\n                                {\n                                    continue;\n                                }\n\n                                instance->hModelList[i].hPrimList[d].data.hsphere = (HSphere *)OFFSET_DATA(")
+
 game_fixup(Game/VRAM.c
     FIND    "        model = object->modelList[d];\n\n        if (model->startTextures != NULL)\n"
     REPLACE "        model = object->modelList[d];\n\n        {\n            extern int port_dc_is_external_model(Model *model);\n\n            if (port_dc_is_external_model(model))\n            {\n                continue;\n            }\n        }\n\n        if (model->startTextures != NULL)\n")
 
+# The skin under the Dreamcast Raziel's cowl has other face numbers (dc_models.c).
+game_fixup(Game/RAZIEL/RAZLIB.c
+    FIND    "    temp = (unsigned short *)&cowlList;\n"
+    REPLACE "    extern int port_dc_hide_skin(Model *model, int hide);\n\n    if (port_dc_hide_skin(gameTrackerX.playerInstance->object->modelList[gameTrackerX.playerInstance->currentModel], mode))\n    {\n        return;\n    }\n\n    temp = (unsigned short *)&cowlList;\n")
+
+# The Dreamcast Raziel's joints bend with the pose, before it is drawn whole or cut
+# by a plane (port_dc_pose, dc_models.c).
+game_fixup(Game/PIPE3D.c
+    FIND    "    model = object->modelList[instance->currentModel];\n\n    if (matrixPool != NULL)\n    {\n        MVertex *vertexList;\n"
+    REPLACE "    model = object->modelList[instance->currentModel];\n\n    if (matrixPool != NULL)\n    {\n        extern void port_dc_pose(Model *model, MATRIX *bones);\n        MVertex *vertexList;\n")
+
+game_fixup(Game/PIPE3D.c
+    FIND    "        LIGHT_PresetInstanceLight(instance, 2048, &lm);\n\n        poolVertex = "
+    REPLACE "        port_dc_pose(model, matrixPool);\n        LIGHT_PresetInstanceLight(instance, 2048, &lm);\n\n        poolVertex = ")
+
+game_fixup(Game/PIPE3D.c
+    FIND    "        LIGHT_PresetInstanceLight(instance, 2048, &lm);\n\n        modelFadeValue = INSTANCE_GetFadeValue(instance);\n\n        PIPE3D_TransformAnimatedSplitInstanceVertices("
+    REPLACE "        extern void port_dc_pose(Model *model, MATRIX *bones);\n\n        port_dc_pose(model, matrixPool);\n        LIGHT_PresetInstanceLight(instance, 2048, &lm);\n\n        modelFadeValue = INSTANCE_GetFadeValue(instance);\n\n        PIPE3D_TransformAnimatedSplitInstanceVertices(")
+
 # Primitive pools of 64000 words instead of 24000. A model is drawn only
 # when numFaces * 12 words are still free in the frame's pool
-# (PIPE3D_InstanceTransformAndDraw), and the Dreamcast Raziel, with his
-# two-sided faces, needs 29328: past the level's own primitives the
+# (PIPE3D_InstanceTransformAndDraw), and the Dreamcast Raziel needs
+# 14664: past the level's own primitives the
 # PlayStation pools no longer had that much, and he was not drawn at all.
 # The pools stay in the PSX RAM view: ordering table links are 24-bit and only
 # lead back into it (PORT_OT_PTR). Normally in the game heap; with
@@ -1437,6 +1485,23 @@ game_fixup(Game/GAMELOOP.c
 psycross_fixup(gpu/PsyX_GPU.cpp
     FIND    "static void AddSplit(bool semiTrans, bool textured)\n{\n\tint tpage = activeDrawEnv.tpage;\n"
     REPLACE "extern \"C\" int PsyX_PortReadsDrawBuffer(int tpage, const RECT16 *clip);\nextern \"C\" void PsyX_PortStoreWindowToVRAM(int x, int y, int w, int h);\nvoid DrawAllSplits();\nvoid GR_UpdateVRAM();\n\nstatic void AddSplit(bool semiTrans, bool textured)\n{\n\tif (!g_DrawPrimMode && PsyX_PortReadsDrawBuffer(textured ? activeDrawEnv.tpage : -1, &activeDrawEnv.clip))\n\t{\n\t\tGPUDrawSplit& lastSplit = g_splits[g_splitIndex];\n\t\tlastSplit.numVerts = g_vertexIndex - lastSplit.startVertex;\n\n\t\tDrawAllSplits();\n\t\tPsyX_PortStoreWindowToVRAM(activeDrawEnv.clip.x, activeDrawEnv.clip.y, activeDrawEnv.clip.w, activeDrawEnv.clip.h);\n\t\tGR_UpdateVRAM();\n\t}\n\n\tint tpage = activeDrawEnv.tpage;\n")
+
+# Batches with depths, and those without, after the other changes to AddSplit
+psycross_fixup(gpu/PsyX_GPU.cpp
+    FIND    "static void AddSplit(bool semiTrans, bool textured)\n{\n"
+    REPLACE "static void AddSplit(bool semiTrans, bool textured, const void* corner = NULL)\n{\n\tconst int portDepth = (corner != NULL) && port_depth_has(corner);\n\tconst int portFade = (portDepth && semiTrans) ? port_depth_fade(corner) : 0;\n\n")
+
+psycross_fixup(gpu/PsyX_GPU.cpp
+    FIND    "\n\tint\t\t\t\tportFilter;"
+    REPLACE "\n\tint\t\t\t\tportDepth;\t// drawn with the depth buffer\n\tint\t\t\t\tportFade;\t// how much of the picture behind stays, 0: not used\n\tint\t\t\t\tportFilter;")
+
+psycross_fixup(gpu/PsyX_GPU.cpp
+    FIND    "\t\tcurSplit.portFilter == portFilter)\n"
+    REPLACE "\t\tcurSplit.portDepth == portDepth &&\n\t\tcurSplit.portFade == portFade &&\n\t\tcurSplit.portFilter == portFilter)\n")
+
+psycross_fixup(gpu/PsyX_GPU.cpp
+    FIND    "\tsplit.portFilter = portFilter;\n"
+    REPLACE "\tsplit.portFilter = portFilter;\n\tsplit.portDepth = portDepth;\n\tsplit.portFade = portFade;\n")
 
 
 # The primitive being added, for the texture coordinates a polygon textured
