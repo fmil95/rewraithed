@@ -39,7 +39,7 @@ if (-not $NoBuild) {
 }
 $BuildDir = Resolve-Path $BuildDir
 
-$files = "psycross.lib", "rewraithed_hasm.lib", "rcheevos.lib",
+$files = "psycross.lib", "rcheevos.lib",
          "rewraithed.exe", "rewraithed.exp", "rewraithed.lib",
          "rewraithed-jly14.exe", "rewraithed-jly14.exp", "rewraithed-jly14.lib",
          "rewraithed-launcher.exe"

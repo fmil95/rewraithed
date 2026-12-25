@@ -588,4 +588,4 @@ else()
     target_compile_options(${GAME_TARGET} PRIVATE -include "${PORT_DIR}/include/port/prefix.h")
 endif()
 
-target_link_libraries(${GAME_TARGET} PRIVATE rewraithed_hasm psycross rcheevos SDL2::SDL2-static mfplat mfuuid ole32 winhttp)
+target_link_libraries(${GAME_TARGET} PRIVATE rewraithed_libgte psycross rcheevos SDL2::SDL2-static mfplat mfuuid ole32 winhttp)

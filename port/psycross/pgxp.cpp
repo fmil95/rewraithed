@@ -5,8 +5,7 @@
  * port_pgxp_project keeps the exact position of each vertex that the GTE rounds.
  * Called from GTE_RotTransPers (PsyX_GTE.cpp, fixup).
  * port_pgxp_store and port_pgxp_load follow it to memory and back. Called from
- * the game's assembly (tools/hasm2c.py) and its gte_stsxy macros
- * (port/gte_compat.h).
+ * the gte_stsxy macros (port/gte_compat.h) and port/src/hasm.
  * port_pgxp_clip and port_pgxp_swap do this for the corners that the terrain's
  * near clip makes. Called from DRAW_DisplayTFace_zclipped_C (DRAW.c, fixups).
  * port_pgxp_vertex finds the position of a polygon corner by its address. Called

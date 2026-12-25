@@ -1,22 +1,11 @@
-# Hand-written MIPS from soul-re (HASM_1.s, HASM_2.s), recompiled to C at
-# build time by tools/hasm2c.py. Regenerated whenever soul-re's assembly or
-# the tool changes, so it follows the decomp automatically. The prototype and
-# the release share this assembly, so it is one library (rewraithed_hasm)
-# linked into both game executables.
-#
-# Routines with a hand-written C version in port/src/hasm are in HASM_REPLACED:
-# only their test recompiles them (port/tests/native/hasm.c).
+# The game's hand-written MIPS (soul-re's HASM_1.s, HASM_2.s) has C versions in
+# port/src/hasm. Their test (port/tests/native/hasm.c) compares them with the
+# assembly itself, which tools/hasm2c.py recompiles to C at build time.
 
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 
-# C-callable routines: NAME:ARGS[:ret]
+# C-callable routines, as asm_<name>: NAME:ARGS[:ret]
 set(HASM_ENTRIES
-    DRAW_SplitModel_S:6:ret
-)
-
-# Routines that the game has in C (port/src/hasm). The test of the C versions
-# compares them with the assembly, as asm_<name>.
-set(HASM_REPLACED
     MATH3D_racos_S:1:ret
     RotMatrix:2:void
     RotMatrixZYX:2:void
@@ -37,54 +26,30 @@ set(HASM_REPLACED
     VM_ProcessVMObjectSetColor_S:2:void
     DRAW_AnimatedModel_S:5:ret
     DRAW_DisplayPolytopeList_S:6:ret
+    DRAW_SplitModel_S:6:ret
     PIPE3D_TransformAnimatedInstanceVertices_S:8:ret
-)
-set(HASM_REPLACED_INTERNAL
-    BSP_SphereIntersectsViewVolume_S
-    func_80078458
-    DRAW_DisplaySubdivPolytope_S
-    DRAW_DisplayTFace_S
 )
 
 # Routines only called from other hand-written routines
 set(HASM_INTERNAL
+    BSP_SphereIntersectsViewVolume_S
+    func_80078458
+    DRAW_DisplaySubdivPolytope_S
+    DRAW_DisplayTFace_S
     DRAW_MFace3_S
 )
 
 set(_hasm1 "${SOULRE_DIR}/src/Game/HASM_1.s")
 set(_hasm2 "${SOULRE_DIR}/src/Game/HASM_2.s")
-set(HASM_SOURCES "${_hasm1}" "${_hasm2}")
-set(HASM_OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/generated/hasm_recomp.c")
 
-set(_hasm_args --gte "${SOULRE_DIR}/include/gte_macros.s" --out "${HASM_OUTPUT}")
-foreach(_e IN LISTS HASM_ENTRIES)
-    list(APPEND _hasm_args --entry ${_e})
-endforeach()
-foreach(_f IN LISTS HASM_INTERNAL)
-    list(APPEND _hasm_args --func ${_f})
-endforeach()
-
-add_custom_command(
-    OUTPUT "${HASM_OUTPUT}"
-    COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/generated"
-    COMMAND Python3::Interpreter -I "${CMAKE_CURRENT_SOURCE_DIR}/tools/hasm2c.py" ${_hasm_args} ${HASM_SOURCES}
-    DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/tools/hasm2c.py" ${HASM_SOURCES} "${SOULRE_DIR}/include/gte_macros.s"
-    COMMENT "Recompiling soul-re hand-written MIPS to C"
-    VERBATIM
-)
-
-# Standalone C: no game prefix.
-set_source_files_properties("${HASM_OUTPUT}" PROPERTIES COMPILE_DEFINITIONS PORT_NATIVE GENERATED TRUE)
-
-# The assembly of HASM_REPLACED, for the test. The games do not link it.
 set(HASM_REFERENCE "${CMAKE_CURRENT_BINARY_DIR}/generated/hasm_reference.c")
 set(_reference_args --gte "${SOULRE_DIR}/include/gte_macros.s" --out "${HASM_REFERENCE}" --extern MATH3D_FastSqrt:1
     --extern DRAW_Zclip_subdiv:3)
-foreach(_e IN LISTS HASM_REPLACED)
+foreach(_e IN LISTS HASM_ENTRIES)
     string(REGEX REPLACE ":.*" "" _name "${_e}")
     list(APPEND _reference_args --entry "${_e}:asm_${_name}")
 endforeach()
-foreach(_f IN LISTS HASM_REPLACED_INTERNAL)
+foreach(_f IN LISTS HASM_INTERNAL)
     list(APPEND _reference_args --func ${_f})
 endforeach()
 add_custom_command(
@@ -92,7 +57,7 @@ add_custom_command(
     COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/generated"
     COMMAND Python3::Interpreter -I "${CMAKE_CURRENT_SOURCE_DIR}/tools/hasm2c.py" ${_reference_args} "${_hasm1}" "${_hasm2}"
     DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/tools/hasm2c.py" "${_hasm1}" "${_hasm2}" "${SOULRE_DIR}/include/gte_macros.s"
-    COMMENT "Recompiling the replaced MIPS routines for their test"
+    COMMENT "Recompiling soul-re hand-written MIPS to C for its test"
     VERBATIM
 )
 set_source_files_properties("${HASM_REFERENCE}" PROPERTIES COMPILE_DEFINITIONS PORT_NATIVE GENERATED TRUE)
@@ -161,5 +126,10 @@ else()
     message(WARNING "rewraithed: ${LIBGTE_ASM_DIR} not found (run splat in soul-re); using PsyCross's libgte, which differs from PsyQ in places")
 endif()
 
-add_library(rewraithed_hasm STATIC "${HASM_OUTPUT}" ${LIBGTE_OUTPUT})
-target_link_libraries(rewraithed_hasm PUBLIC psycross)
+# always a target, for the games and tests to link
+if(LIBGTE_OUTPUT)
+    add_library(rewraithed_libgte STATIC ${LIBGTE_OUTPUT})
+    target_link_libraries(rewraithed_libgte PUBLIC psycross)
+else()
+    add_library(rewraithed_libgte INTERFACE)
+endif()

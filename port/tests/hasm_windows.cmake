@@ -5,7 +5,8 @@ set(_hasm_test "${PORT_DIR}/tests/native/hasm.c" "${PORT_DIR}/src/hasm/hasm_math
     "${PORT_DIR}/src/hasm/hasm_quat.c" "${PORT_DIR}/src/hasm/hasm_collide.c"
     "${PORT_DIR}/src/hasm/hasm_bsp.c" "${PORT_DIR}/src/hasm/hasm_vm.c"
     "${PORT_DIR}/src/hasm/hasm_transform.c" "${PORT_DIR}/src/hasm/hasm_draw_model.c"
-    "${PORT_DIR}/src/hasm/hasm_terrain.c")
+    "${PORT_DIR}/src/hasm/hasm_terrain.c" "${PORT_DIR}/src/hasm/hasm_polygon.c"
+    "${PORT_DIR}/src/hasm/hasm_split_model.c")
 get_target_property(_sources rewraithed SOURCES)
 foreach(_source IN LISTS _sources)
     if(_source MATCHES "/Game/(VM|MATH3D)[.]c$")       # the sine table and MATH3D_FastSqrt

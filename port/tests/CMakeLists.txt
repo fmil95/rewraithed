@@ -73,7 +73,7 @@ function(game_regression name source modules)
             target_link_options(${test_target} PRIVATE -Wl,--unresolved-symbols=ignore-all)
         endif()
         if(arg_HASM)
-            target_link_libraries(${test_target} PRIVATE hasm_${variant} rewraithed_hasm)
+            target_link_libraries(${test_target} PRIVATE hasm_${variant} rewraithed_libgte)
         endif()
         target_link_libraries(${test_target} PRIVATE psycross winhttp)
         add_test(NAME ${name}_${variant} COMMAND ${PORT_TEST_RUNNER} $<TARGET_FILE:${test_target}>)
@@ -91,7 +91,8 @@ if(TARGET rewraithed-jly14)
         add_library(hasm_${variant} STATIC "${PORT_DIR}/src/hasm/hasm_math.c" "${PORT_DIR}/src/hasm/hasm_quat.c"
             "${PORT_DIR}/src/hasm/hasm_collide.c" "${PORT_DIR}/src/hasm/hasm_bsp.c" "${PORT_DIR}/src/hasm/hasm_vm.c"
             "${PORT_DIR}/src/hasm/hasm_transform.c" "${PORT_DIR}/src/hasm/hasm_draw_model.c"
-            "${PORT_DIR}/src/hasm/hasm_terrain.c" common/no_sines.c)
+            "${PORT_DIR}/src/hasm/hasm_terrain.c" "${PORT_DIR}/src/hasm/hasm_polygon.c"
+            "${PORT_DIR}/src/hasm/hasm_split_model.c" common/no_sines.c)
         set_property(TARGET hasm_${variant} PROPERTY C_STANDARD 11)
         target_include_directories(hasm_${variant} PRIVATE "$<TARGET_PROPERTY:${game_target},INCLUDE_DIRECTORIES>")
         target_compile_definitions(hasm_${variant} PRIVATE "$<TARGET_PROPERTY:${game_target},COMPILE_DEFINITIONS>")
@@ -190,6 +191,7 @@ if(TARGET rewraithed-jly14)
     game_regression(hasm native/hasm.c "VM;MATH3D" HASM PARTIAL)
     foreach(variant IN ITEMS retail jly14)
         target_link_libraries(test_hasm_${variant} PRIVATE rewraithed_hasm_reference)
+        set_tests_properties(hasm_${variant} PROPERTIES TIMEOUT 120)     # millions of comparisons, slow in Debug
     endforeach()
     game_regression(arithmetic native/arithmetic.c "SOUL" SOURCES "${LINUX_DIR}/src/startup.c")
     game_regression(audio_sequencer native/audio_arithmetic.c "AADLIB;AADSEQEV;AADSQCMD;AADSFX;AADVOICE;MATH3D"

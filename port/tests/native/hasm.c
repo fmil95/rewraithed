@@ -1,7 +1,7 @@
 /*
  * The C versions of the game's hand-written assembly (port/src/hasm) against the
  * assembly itself, which tools/hasm2c.py recompiles as asm_<name>
- * (HASM_REPLACED, cmake/Hasm.cmake). Both get the same arguments, and must
+ * (cmake/Hasm.cmake). Both get the same arguments, and must
  * return the same value and leave the same memory.
  */
 #include "common.h"
@@ -28,6 +28,7 @@ void MEMPACK_Free(char *address) { (void)address; abort(); }
 GameTracker gameTrackerX;
 unsigned short SpecialFogClut;
 long modelFadeValue;
+long draw_belowSplit;
 long depthQPTable;           /* the assembly copies it */
 
 /* The near clip, which is C in the game too. Here it writes what it got as a polygon,
@@ -138,6 +139,7 @@ void asm_VM_ProcessVMObjectSetColor_S(void *level, void *object);
 long asm_PIPE3D_TransformAnimatedInstanceVertices_S(void *vertices, void *poolVertex, void *model, void *camera,
     void *bones, void *light, void *vertexColor, void *perVertexColor);
 unsigned long *asm_DRAW_DisplayPolytopeList_S(void *list, void *terrain, void *camera, void *primPool, void *ot, void *offset);
+unsigned long *asm_DRAW_SplitModel_S(void *model, void *instance, void *pool, void *transform, void *primPool, void *ot);
 int *asm_DRAW_AnimatedModel_S(void *model, void *poolVertex, void *primPool, void *ot, void *vertexColor);
 
 /* everything a routine reads or writes, with room around it */
@@ -1212,6 +1214,161 @@ static void test_terrain(void)
     CHECK(polygons > ROUNDS / 20 && clipped > 1000 && reaverLights > 1000);
 }
 
+#define SPLIT_FACES 25
+
+/*
+ * Two differences between the C and the assembly. The third texture word of a polygon
+ * has u and v only: the assembly leaves the other half of its last use of the scratchpad
+ * there, which the GPU does not read. And it does not write the corners of an untextured
+ * Gouraud polygon in fog. Returns how many of those there are.
+ */
+static int clear_differences(unsigned int *prim, unsigned int *assemblyPrim, const unsigned int *end)
+{
+    int missing = 0;
+
+    while (assemblyPrim < end)
+    {
+        int size = assemblyPrim[0] >> 24;
+
+        if (size == 9 || (size == 7 && (prim[1] >> 24) != 0xE1))
+        {
+            prim[size] &= 0xFFFF;
+            assemblyPrim[size] &= 0xFFFF;
+        }
+
+        if (size == 6 && (assemblyPrim[2] | assemblyPrim[4] | assemblyPrim[6]) == 0)
+        {
+            CHECK((prim[2] | prim[4] | prim[6]) != 0);
+            prim[2] = prim[4] = prim[6] = 0;
+            missing++;
+        }
+
+        prim += size + 1;
+        assemblyPrim += size + 1;
+    }
+
+    return missing;
+}
+
+static void test_split_model(void)
+{
+    static TerrainOutput result;
+    ModelMemory *memory = MODEL;
+    TerrainOutput *out = (TerrainOutput *)OUTPUT;
+    PrimPool *pool = (PrimPool *)(PORT_PSX_RAM + 0x20000);
+    VertexPool *vertices = (VertexPool *)(PORT_PSX_RAM + 0x30000);
+    int missing = 0;
+    int cases[8] = { 0 };       /* drawn faces, by the corners over the plane */
+    int i;
+    int j;
+
+    scenario = "DRAW_SplitModel_S";
+
+    for (i = 0; i < ROUNDS / 6; i++)
+    {
+        MATRIX view;
+        SVECTOR turn;
+        GTERegisters before, after;
+        unsigned long *end;
+        int size = (random_bits() & 0x300) ? 300 : 2000;
+
+        for (j = 0; j < (int)(sizeof(*memory) / 4); j++)
+        {
+            ((unsigned int *)memory)[j] = random_bits();
+        }
+
+        turn.vx = random_bits() & 0xFFF;
+        turn.vy = random_bits() & 0xFFF;
+        turn.vz = random_bits() & 0xFFF;
+        RotMatrix(&turn, &view);
+        view.t[0] = random_bits() % 1001 - 500;
+        view.t[1] = random_bits() % 1001 - 500;
+        view.t[2] = random_bits() % ((random_bits() & 0x300) ? ((random_bits() & 0x700) ? 4000 : 14000) : 1000);
+        memory->model.numFaces = random_bits() % (SPLIT_FACES + 1);
+        memory->model.faceList = memory->faces;
+        memory->model.vertexList = memory->vertices;
+
+        for (j = 0; j < MODEL_VERTICES; j++)
+        {
+            PVertex *v = &vertices->vertex[j];
+
+            memory->vertices[j].normal = random_bits() % 244;
+            *(unsigned int *)&vertices->color[j] = random_bits();
+            v->x = random_bits() % (size * 2) - size;
+            v->y = random_bits() % (size * 2) - size;
+            v->otz = random_bits();
+            *(short *)&v->otz = (random_bits() & 0x700) ? (int)(random_bits() % (size * 2)) - size : (int)(random_bits() % 5) - 2;
+        }
+
+        for (j = 0; j < 16; j++)
+        {
+            memory->textures[j].sortPush = (random_bits() & 0x300) ? (int)(random_bits() % 41) - 20 : random_bits();
+            memory->textures[j].color &= 0x3FFFFFFF;    /* a code of 0xE1 is a drawing mode */
+        }
+
+        for (j = 0; j < SPLIT_FACES; j++)
+        {
+            MFace *face = &memory->faces[j];
+
+            face->face.v0 = random_bits() % MODEL_VERTICES;
+            face->face.v1 = random_bits() % MODEL_VERTICES;
+            face->face.v2 = random_bits() % MODEL_VERTICES;
+            face->normal = random_bits() % 244;
+            face->flags = (random_bits() & 0xF) | ((random_bits() & 0x700) ? 0 : 0x10);
+            face->color = (face->flags & 0x2) ? (long)&memory->textures[random_bits() & 15] : (long)random_bits();
+        }
+
+        pool->nextPrim = (unsigned long *)out->prims;
+        pool->lastPrim = pool->nextPrim + ((random_bits() & 0x700) ? 8000 : random_bits() % 200);
+        modelFadeValue = (random_bits() & 0x100) ? 0 : 1 + random_bits() % 4093;
+        draw_belowSplit = random_bits() >> 31;
+        gameTrackerX.gameData.asmData.dispPage = random_bits() >> 31;
+        depthQBackColor = random_bits() & 0xFFFFFF;
+        random_gte();
+
+        /* no fog in half of them */
+        if (random_bits() & 0x100)
+        {
+            CTC2(0, 27);
+            CTC2(0, 28);
+        }
+
+        before = gteRegs;
+        memset(out, 0, sizeof(*out));
+        end = DRAW_SplitModel_S(&memory->model, NULL, vertices, &view, pool, (unsigned long **)out->ot);
+        after = gteRegs;
+        result = *out;
+        memset(out, 0, sizeof(*out));
+        gteRegs = before;
+        CHECK(end == asm_DRAW_SplitModel_S(&memory->model, NULL, vertices, &view, pool, out->ot));
+        CHECK(memcmp(result.ot, out->ot, sizeof(out->ot)) == 0);
+        missing += clear_differences(result.prims, out->prims, (unsigned int *)end);
+        CHECK(memcmp(result.prims, out->prims, (char *)end - (char *)out->prims) == 0);
+
+        for (j = 0; j < 31; j++)
+        {
+            unsigned int unused = ((j == 4) || (j == 12)) ? 0xFFFF0000 : 0;
+
+            CHECK((after.CP2C.r[j] | unused) == (gteRegs.CP2C.r[j] | unused));
+        }
+
+        if ((memory->model.numFaces == 1) && (end != (unsigned long *)out->prims))
+        {
+            const Face *face = &memory->faces[0].face;
+
+            cases[((short)vertices->vertex[face->v0].otz > 0) | ((short)vertices->vertex[face->v1].otz > 0) << 1 |
+                ((short)vertices->vertex[face->v2].otz > 0) << 2]++;
+        }
+    }
+
+    for (i = 0; i < 8; i++)
+    {
+        CHECK(cases[i] > 10);
+    }
+
+    CHECK(missing > 1000);
+}
+
 /* the PSX's memory, where the assembly and the textures need it */
 static void map_memory(void *address, size_t size)
 {
@@ -1237,6 +1394,7 @@ int main(void)
     test_transform();
     test_draw_model();
     test_terrain();
+    test_split_model();
 
     return 0;
 }

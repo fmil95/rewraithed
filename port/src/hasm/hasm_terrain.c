@@ -9,6 +9,7 @@
 #include "Game/GAMELOOP.h"
 #include "port/terrain_light.h"
 #include "hasm_math.h"
+#include "hasm_polygon.h"
 
 /* BSPLeaf.flags */
 #define LEAF_DRAWN          0x2
@@ -24,15 +25,7 @@
 #define FLAG_DIVIDE         0x00020000
 #define FLAG_SCREEN         0x00006000
 
-#define COLOR_BLENDED       0x02000000  /* bit of a polygon's code: semi-transparent */
-#define TPAGE_ADD           0x20    /* the blending of a texture page: background + polygon */
-#define TPAGE_BLENDING      0x60
-
-#define RGB                 0x00FFFFFF
-#define SCREEN_CORNER       0x00F00200  /* 512, 240 */
-#define SIGNS               0x80008000
 #define MIN_DEPTH           160
-#define MAX_DEPTH           0x3000
 #define DIVIDE_DEPTH        640     /* nearer faces are divided, */
 #define DIVIDE_SIZE         20000   /* and larger ones (twice the area on the screen) */
 #define POLYGON_WIDTH       1024    /* what the PSX's GPU can draw */
@@ -43,8 +36,7 @@ typedef struct
 {
     TVertex *vertices;
     const char *textures;
-    unsigned long **ot;
-    unsigned int *prim;         /* the next polygon */
+    Polygons out;
     TerrainLight light;
     int divided;                /* the last face was too large */
 } Drawing;
@@ -56,27 +48,6 @@ typedef struct
     UVTYPE uv;
     unsigned int color;
 } Corner;
-
-/* Puts the polygon in front of what the ordering table has at `depth`. `size` is
- * in words, without the link. */
-static void add_polygon(Drawing *d, int depth, int size)
-{
-    unsigned int *entry = (unsigned int *)((char *)d->ot + depth);
-
-    d->prim[0] = *entry | (size << 24);
-    *entry = (unsigned int)d->prim & RGB;
-    d->prim += size + 1;
-}
-
-static int off_screen(void)
-{
-    unsigned int a = MFC2(12);
-    unsigned int b = MFC2(13);
-    unsigned int c = MFC2(14);
-
-    return ((a & b & c & SIGNS) != 0) ||
-        (((SCREEN_CORNER - a) & (SCREEN_CORNER - b) & (SCREEN_CORNER - c) & SIGNS) != 0);
-}
 
 /* The light is a cube, and adds the more the nearer the vertex is to its centre. */
 static unsigned int light_vertex(const TerrainLight *light, const TVertex *vertex, unsigned int color)
@@ -146,7 +117,7 @@ static void set_textured(unsigned int *prim, const unsigned int color[3], const 
  */
 static void draw_fog(Drawing *d, int depth, const unsigned int uv[3], int hasHoles, const int fog[3])
 {
-    unsigned int *prim = d->prim;
+    unsigned int *prim = d->out.prim;
     unsigned int color[3];
     int i;
 
@@ -162,7 +133,7 @@ static void draw_fog(Drawing *d, int depth, const unsigned int uv[3], int hasHol
         prim[4] = color[1];
         prim[6] = color[2];
         gte_stsxy3(&prim[3], &prim[5], &prim[7]);
-        add_polygon(d, depth, 7);
+        hasm_add_polygon(&d->out, depth, 7);
     }
     else
     {
@@ -171,7 +142,7 @@ static void draw_fog(Drawing *d, int depth, const unsigned int uv[3], int hasHol
         set_textured(prim, color, uv);
         prim[6] &= ~(TPAGE_BLENDING << 16);
         ((unsigned short *)prim)[7] = SpecialFogClut;
-        add_polygon(d, depth, 9);
+        hasm_add_polygon(&d->out, depth, 9);
     }
 }
 
@@ -179,7 +150,7 @@ static void draw_fog(Drawing *d, int depth, const unsigned int uv[3], int hasHol
  * too large for the GPU. Returns 0 if the part faces away, or the clip drew nothing. */
 static int draw_part(Drawing *d, const Corner *c0, const Corner *c1, const Corner *c2, int sortPush)
 {
-    unsigned int *prim = d->prim;
+    unsigned int *prim = d->out.prim;
     int x[3], y[3];
     int flag;
     int depth = 0;
@@ -200,7 +171,7 @@ static int draw_part(Drawing *d, const Corner *c0, const Corner *c1, const Corne
     MTC2(c0->color, 6);
     gte_nclip();
 
-    if (off_screen())
+    if (hasm_off_screen())
     {
         return 1;
     }
@@ -245,21 +216,21 @@ static int draw_part(Drawing *d, const Corner *c0, const Corner *c1, const Corne
 
     if (clip)
     {
-        unsigned int *end = (unsigned int *)DRAW_Zclip_subdiv((POLY_GT3 *)prim, d->ot, 0);
+        unsigned int *end = (unsigned int *)DRAW_Zclip_subdiv((POLY_GT3 *)prim, d->out.ot, 0);
 
         if (end == NULL)
         {
             return 0;
         }
 
-        d->prim = end;
+        d->out.prim = end;
 
         return 1;
     }
 
     gte_strgb3(&prim[1], &prim[4], &prim[7]);
     gte_stsxy3(&prim[2], &prim[5], &prim[8]);
-    add_polygon(d, depth, 9);
+    hasm_add_polygon(&d->out, depth, 9);
 
     return 1;
 }
@@ -361,7 +332,7 @@ static void draw_whole(Drawing *d, const TFace *face, const unsigned int uv[3], 
     const int fog[3], int far)
 {
     int depth = far + face->sortPush * 16;
-    unsigned int *prim = d->prim;
+    unsigned int *prim = d->out.prim;
     int i;
 
     if (far < depthQFogStart)
@@ -372,7 +343,7 @@ static void draw_whole(Drawing *d, const TFace *face, const unsigned int uv[3], 
         }
 
         set_textured(prim, color, uv);
-        add_polygon(d, depth, 9);
+        hasm_add_polygon(&d->out, depth, 9);
     }
     else
     {
@@ -384,7 +355,7 @@ static void draw_whole(Drawing *d, const TFace *face, const unsigned int uv[3], 
         }
 
         set_textured(prim, color, uv);
-        add_polygon(d, depth, 9);
+        hasm_add_polygon(&d->out, depth, 9);
 
         if ((far > depthQBlendStart) && !(face->attr & FACE_NO_FOG_OVERLAY) && !blended)
         {
@@ -446,7 +417,7 @@ static void draw_face(Drawing *d, const TFace *face)
         }
     }
 
-    if (off_screen())
+    if (hasm_off_screen())
     {
         return;
     }
@@ -542,8 +513,8 @@ unsigned long *DRAW_DisplayPolytopeList_S(PolytopeList *polytopeList, Terrain *t
 
     d.vertices = terrain->vertexList;
     d.textures = (const char *)terrain->StartTextureList;
-    d.ot = drawot;
-    d.prim = (unsigned int *)primPool->nextPrim;
+    d.out.ot = drawot;
+    d.out.prim = (unsigned int *)primPool->nextPrim;
 
     gte_SetRotMatrix(camera->core.wcTransform);
     gte_SetTransMatrix(camera->core.wcTransform);
@@ -552,7 +523,7 @@ unsigned long *DRAW_DisplayPolytopeList_S(PolytopeList *polytopeList, Terrain *t
     {
         const BSPLeaf *leaf = polytopeList->polytope[i];
 
-        if (!(leaf->flags & LEAF_DRAWN) || ((const char *)d.prim + LEAF_PRIMS >= lastPrim))
+        if (!(leaf->flags & LEAF_DRAWN) || ((const char *)d.out.prim + LEAF_PRIMS >= lastPrim))
         {
             continue;
         }
@@ -566,5 +537,5 @@ unsigned long *DRAW_DisplayPolytopeList_S(PolytopeList *polytopeList, Terrain *t
         }
     }
 
-    return (unsigned long *)d.prim;
+    return (unsigned long *)d.out.prim;
 }
