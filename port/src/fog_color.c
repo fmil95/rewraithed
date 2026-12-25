@@ -9,13 +9,19 @@
  * realms */
 int port_fog_rounded;
 
-/* Black stays. */
+/* Under 5 on every channel is black: the game draws no fog then
+ * (CheckForNoBlend), and the terrain only darkens. */
 long port_fog_round(long color)
 {
-    if (!port_fog_rounded || ((color & 0xF8F8F8) == 0))
+    if (port_fog_rounded)
     {
-        return color;
+        color = (color & 0xFFF8F8F8) | 0x40404;
     }
 
-    return (color & 0xF8F8F8) | 0x40404;
+    if (((color & 0xFF) < 5) && (((color >> 8) & 0xFF) < 5) && (((color >> 16) & 0xFF) < 5))
+    {
+        return 0;
+    }
+
+    return color;
 }

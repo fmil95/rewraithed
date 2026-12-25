@@ -148,6 +148,14 @@ game_fixup(Game/STREAM.c
     FIND    "    gte_ldv3(&portal->t1[0], &portal->t1[1], &portal->t1[2]);\n"
     REPLACE "    {\n        extern long port_fog_round(long color);\n        extern int port_fog_rounded;\n\n        MainColor = port_fog_round(MainColor);\n        LevelColor = port_fog_round(LevelColor);\n\n        if (!port_fog_rounded && (MainColor == LevelColor))\n        {\n            return LevelColor & 0xFFFFFF;\n        }\n    }\n\n    gte_ldv3(&portal->t1[0], &portal->t1[1], &portal->t1[2]);\n")
 
+# With the fog's colour under 5 on every channel the game draws no fog
+# (CheckForNoBlend): the terrain only darkens, to black. The background was
+# 4,4,4 after the rounding, so distant walls and openings showed as darker
+# shapes (city11). It is black there, as on the PSX's screen.
+game_fixup(Game/GAMELOOP.c
+    FIND    "    depthQFogStart = level->fogNear;\n    depthQFogFar = level->fogFar;\n\n    if (CheckForNoBlend("
+    REPLACE "    {\n        extern long port_fog_round(long color);\n\n        depthQBackColor = port_fog_round(depthQBackColor);\n    }\n\n    depthQFogStart = level->fogNear;\n    depthQFogFar = level->fogFar;\n\n    if (CheckForNoBlend(")
+
 # GetFogColor rounds its result too, always: while the background is not
 # rounded, the opening jumped from step to step on its own (out4's square
 # flashing during a shift of realms).
