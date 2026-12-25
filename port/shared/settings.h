@@ -16,11 +16,6 @@ enum { DISPLAY_WINDOWED, DISPLAY_FULLSCREEN, DISPLAY_BORDERLESS };
 enum { SKIP_NONE, SKIP_TO_MENU, SKIP_TO_GAME };
 enum { MOVIES_PSX, MOVIES_PC, MOVIES_DC };
 
-/* how the far edge of the fog meets the background (fog_blend.c):
- * ORIGINAL as the game draws it at 8 bits a channel (a doorway in the
- * distance can show as a flat shape a shade off the fog), PSX as its 15-bit
- * screen shows it */
-enum { BLEND_ORIGINAL, BLEND_PSX, BLEND_COUNT };
 
 /* which game the launcher starts: the US release (rewraithed.exe) or
  * the July 14 prototype (rewraithed-jly14.exe), in the launcher's order */
@@ -69,7 +64,6 @@ typedef struct
     int gameVersion;        /* GAME_* (the launcher's choice) */
     int skipIntros;         /* SKIP_* */
     int dithering;
-    int blendDistances;     /* BLEND_* */
     int preloadChunks;      /* load every neighbouring stream unit at once */
     int debugMenu;          /* Square + Circle in game */
     int logging;            /* rewraithed.log, and VRAM dumps (F12, crash) */

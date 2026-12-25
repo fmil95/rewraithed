@@ -39,7 +39,7 @@ enum
     ID_FILTERING, ID_AA, ID_AREA,
     ID_SKIP, ID_DITHER, ID_PRELOAD_YES, ID_PRELOAD_NO, ID_DEBUG_YES, ID_DEBUG_NO,
     ID_LOG_YES, ID_LOG_NO, ID_DISCORD_YES, ID_DISCORD_NO, ID_DC_YES, ID_DC_NO, ID_SR2_YES, ID_SR2_NO, ID_MOV_DC, ID_MOV_PC, ID_MOV_PSX, ID_NOLB_YES, ID_NOLB_NO, ID_FPS, ID_CONTROLS, ID_JOYSTICK,
-    ID_PARAMS, ID_PLAY, ID_UPDATE, ID_QOLS, ID_ACHIEVEMENTS, ID_FOCUS, ID_LOAD_EARLIER, ID_LOAD_LOST, ID_MODS, ID_BLEND, ID_GAME_VERSION,
+    ID_PARAMS, ID_PLAY, ID_UPDATE, ID_QOLS, ID_ACHIEVEMENTS, ID_FOCUS, ID_LOAD_EARLIER, ID_LOAD_LOST, ID_MODS, ID_GAME_VERSION,
     ID_EDITOR,
 };
 
@@ -406,11 +406,6 @@ static void build_ui(HWND hwnd)
     combo_row(hwnd, L"Dithering", 336, y, 144, 484, 144, ID_DITHER,
         L"The PlayStation's dot pattern that hides color banding. Off gives smoother colors, On looks like the original.");
     y += 36;
-    combo_row(hwnd, L"Blend Distances", 336, y, 144, 484, 144, ID_BLEND,
-        L"How the far edge of the fog meets the background. PSX Blend draws the colours next to the fog's as the "
-        L"fog, as the PlayStation's screen shows them, so a doorway in the distance doesn't show as a faint flat shape. "
-        L"Original leaves them as the game draws them. In game, F10 switches between them.");
-    y += 36;
 #ifdef NDEBUG
     /* the debug menu crashes the Release build: Debug builds only */
     yes_no_row(hwnd, L"Enable Debug Menu", 336, y, 144, 484, ID_DEBUG_YES,
@@ -569,8 +564,6 @@ static void build_ui(HWND hwnd)
     combo_add(ID_GAME_VERSION, L"July 14");
 
     /* in BLEND_* order */
-    combo_add(ID_BLEND, L"Original");
-    combo_add(ID_BLEND, L"PSX Blend");
     combo_add(ID_FPS, L"30");
     combo_add(ID_FPS, L"60");
 }
@@ -703,7 +696,6 @@ static void show_settings(void)
     combo_set(ID_AREA, sel);
     combo_set(ID_SKIP, settings.skipIntros);
     combo_set(ID_DITHER, settings.dithering ? 1 : 0);
-    combo_set(ID_BLEND, settings.blendDistances);
     combo_set(ID_GAME_VERSION, settings.gameVersion);
 #ifdef NDEBUG
     yes_no_set(ID_DEBUG_YES, 0);                /* Debug builds only */
@@ -782,7 +774,6 @@ static void read_settings(void)
 
     settings.skipIntros = combo_get(ID_SKIP);
     settings.dithering = combo_get(ID_DITHER) == 1;
-    settings.blendDistances = combo_get(ID_BLEND);
     settings.gameVersion = (combo_get(ID_GAME_VERSION) == GAME_JULY14) ? GAME_JULY14 : GAME_RETAIL;
     settings.preloadChunks = 0;
 #ifndef NDEBUG

@@ -93,7 +93,6 @@ void port_settings_defaults(PortSettings *s)
     s->gameVersion = GAME_RETAIL;
     s->skipIntros = SKIP_NONE;
     s->dithering = 0;
-    s->blendDistances = BLEND_ORIGINAL;
     s->preloadChunks = 0;
     s->debugMenu = 1;
     s->logging = 1;
@@ -378,10 +377,6 @@ int port_settings_load(PortSettings *s, const char *path)
             s->gameVersion = (_stricmp(value, "July14") == 0) ? GAME_JULY14 : GAME_RETAIL;
         }
         else if (_stricmp(key, "Dithering") == 0)       s->dithering = yes(value);
-        else if (_stricmp(key, "BlendDistances") == 0)
-        {
-            s->blendDistances = (_stricmp(value, "PSX") == 0) ? BLEND_PSX : BLEND_ORIGINAL;
-        }
         else if (_stricmp(key, "PreloadChunks") == 0)   s->preloadChunks = yes(value);
         else if (_stricmp(key, "DebugMenu") == 0)       s->debugMenu = yes(value);
         else if (_stricmp(key, "Logging") == 0)         s->logging = yes(value);
@@ -459,7 +454,6 @@ int port_settings_save(const PortSettings *s, const char *path)
     fprintf(f, "GameVersion=%s\n", (s->gameVersion == GAME_RETAIL) ? "Retail" : "July14");
     fprintf(f, "SkipIntros=%s\n", skip_names[s->skipIntros]);
     fprintf(f, "Dithering=%s\n", s->dithering ? "On" : "Off");
-    fprintf(f, "BlendDistances=%s\n", (s->blendDistances == BLEND_ORIGINAL) ? "Original" : "PSX");
     fprintf(f, "PreloadChunks=%s\n", s->preloadChunks ? "Yes" : "No");
     fprintf(f, "DebugMenu=%s\n", s->debugMenu ? "Yes" : "No");
     fprintf(f, "Logging=%s\n", s->logging ? "Yes" : "No");

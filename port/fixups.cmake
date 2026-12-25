@@ -129,37 +129,34 @@ game_fixup(Game/RAZIEL/PUPPET.c
     FIND    "        motion = razApplyMotion(In, CurrentSection) * 2;\n"
     REPLACE "        motion = razApplyMotion(In, CurrentSection) * 2;\n\n        {\n            extern int port_fps_locked(void);\n\n            if (!port_fps_locked() && (gameTrackerX.timeMult > 0) && (gameTrackerX.timeMult < 4096))\n            {\n                motion = (motion * 4096) / gameTrackerX.timeMult;\n            }\n        }\n")
 
-# Fog, as the PSX's 15-bit screen shows it. In the distance, an opening
-# into the next area shows the background (GAMELOOP.c's clear colour, the
-# fog colour rounded to the middle of a 5-bit step) next to walls fogged
-# almost but not quite fully, a shade or two off it. On PSX both land on the
-# same 5-bit colour and nothing shows; at 8 bits a channel a flat shape stood
-# out where each doorway is (out5, Material realm). So each frame the game
-# tells the renderer that colour (port_fog_snap, port/psycross/psyx_port.cpp),
-# and the shaders draw any colour in the same 5-bit step of it, all three
-# channels, as that colour, as the PSX does. Only when the game rounded it
-# (otherwise it keeps changing, at dawn and dusk and while shifting
-# realms), and not for black. This is the launcher's Blend Distances "PSX
-# Blend" (port/src/fog_blend.c); "Original" leaves the colours as drawn.
+# The opening to the next area is filled with a fog colour (GetFogColor) between
+# this area's and the next one's. The background is this area's rounded to the
+# middle of a 5-bit step, except at dawn and dusk and while shifting realms,
+# and GetFogColor has it before the rounding: a shape up to 4 shades off the
+# background, that came and went where the game starts rounding the result
+# (out5). The PSX's screen shows no difference. Rounded first
+# (port/src/fog_color.c), it starts from the background's own colour.
 game_fixup(Game/GAMELOOP.c
     FIND    "            depthQBackColor = (depthQBackColor & 0xFFF8F8F8) | 0x40404;\n"
-    REPLACE "            depthQBackColor = (depthQBackColor & 0xFFF8F8F8) | 0x40404;\n\n            {\n                extern void port_fog_snap(long color);\n                extern int port_fog_blend_psx(void);\n\n                if (port_fog_blend_psx())\n                {\n                    port_fog_snap(depthQBackColor);\n                }\n            }\n")
+    REPLACE "            depthQBackColor = (depthQBackColor & 0xFFF8F8F8) | 0x40404;\n\n            {\n                extern int port_fog_rounded;\n\n                port_fog_rounded = 1;\n            }\n")
 
-psycross_fixup(render/PsyX_render.cpp
-    FIND    "\t\t\"\tconst mat4 c_dither = mat4(\\n\"\\\n"
-    REPLACE "\t\t\"\tuniform vec4 u_fogSnap;\\n\"\\\n\t\t\"\tvec4 fogSnap(vec4 color) {\\n\"\\\n\t\t\"\t\tif (u_fogSnap.w > 0.5) {\\n\"\\\n\t\t\"\t\t\tvec3 a = floor(clamp(color.rgb, 0.0, 1.0) * 255.0 + 0.5);\\n\"\\\n\t\t\"\t\t\tvec3 f = floor(u_fogSnap.rgb * 255.0 + 0.5);\\n\"\\\n\t\t\"\t\t\tif (all(equal(floor(a / 8.0), floor(f / 8.0)))) { color.rgb = u_fogSnap.rgb; }\\n\"\\\n\t\t\"\t\t}\\n\"\\\n\t\t\"\t\treturn color;\\n\"\\\n\t\t\"\t}\\n\"\\\n\t\t\"\tconst mat4 c_dither = mat4(\\n\"\\\n")
+game_fixup(Game/GAMELOOP.c
+    FIND    "    depthQBackColor = currentUnit->FogColor;\n\n    {\n        int tod;\n"
+    REPLACE "    depthQBackColor = currentUnit->FogColor;\n\n    {\n        extern int port_fog_rounded;\n\n        port_fog_rounded = 0;\n    }\n\n    {\n        int tod;\n")
 
-psycross_fixup(render/PsyX_render.cpp
-    FIND    "\t\"\t\tfragColor = dither(color * v_color);\\n\"\\\n"
-    REPLACE "\t\"\t\tfragColor = fogSnap(dither(color * v_color));\\n\"\\\n")
+game_fixup(Game/STREAM.c
+    FIND    "    gte_ldv3(&portal->t1[0], &portal->t1[1], &portal->t1[2]);\n"
+    REPLACE "    {\n        extern long port_fog_round(long color);\n\n        MainColor = port_fog_round(MainColor);\n        LevelColor = port_fog_round(LevelColor);\n    }\n\n    gte_ldv3(&portal->t1[0], &portal->t1[1], &portal->t1[2]);\n")
 
+# Polygons without a texture are drawn with a white one, through the table that
+# makes 5-bit colours 8-bit (31 is 248): all of them came out 3% darker than
+# their colour. The fog over the opening to the next area, and over distant
+# walls, stood out from the background, which is cleared to the colour itself
+# (out4's square). The vertices' "color multiplier" is 1 for these, 2 for
+# textured ones.
 psycross_fixup(render/PsyX_render.cpp
-    FIND    "void GR_SetTexture(TextureID texture, TexFormat texFormat)\n{\n"
-    REPLACE "extern \"C\" void PsyX_PortApplyFogSnap(void);\n\nvoid GR_SetTexture(TextureID texture, TexFormat texFormat)\n{\n")
-
-psycross_fixup(render/PsyX_render.cpp
-    FIND    "\tif (g_dbg_texturelessMode) {\n\t\ttexture = g_whiteTexture;\n\t}\n"
-    REPLACE "\tPsyX_PortApplyFogSnap();\n\n\tif (g_dbg_texturelessMode) {\n\t\ttexture = g_whiteTexture;\n\t}\n")
+    FIND    "\t\"\t\tv_color.xyz *= a_texcoord.z;\\n\"\\\n"
+    REPLACE "\t\"\t\tv_color.xyz *= (a_texcoord.z < 1.5) ? 255.0 / 248.0 : a_texcoord.z;\\n\"\\\n")
 
 # Every shader's colour lookup table (s_rgLut) is set to texture unit 0 when
 # it is made, and to unit 1, where the table is, only when GR_SetTexture binds
@@ -1353,7 +1350,7 @@ game_fixup(Game/SIGNAL.c
 # PsyCross's F4 (keyboard to the next controller port: the game then no
 # longer answers), F5 and F6 (its own PGXP, not built here) give way to the
 # port's video keys, with F7, F8, F9, F10 and F11 (video_hotkeys.c). F10
-# saved VRAM.TGA in Debug builds; it switches Blend Distances now.
+# saved VRAM.TGA in Debug builds; it does nothing now.
 psycross_fixup(PsyX_main.cpp
     FIND    "\t\tcase SDL_SCANCODE_F4:\n\n\t\t\tg_activeKeyboardControllers++;\n\t\t\tg_activeKeyboardControllers = g_activeKeyboardControllers % 4;\n\n\t\t\tif (g_activeKeyboardControllers == 0)\n\t\t\t\tg_activeKeyboardControllers++;\n\n\t\t\teprintwarn(\"Active keyboard controller: %d\\n\", g_activeKeyboardControllers);\n\t\t\tbreak;\n\t\tcase SDL_SCANCODE_F5:\n\t\t\tg_cfg_pgxpTextureCorrection ^= 1;\n\t\t\tbreak;\n\t\tcase SDL_SCANCODE_F6:\n\t\t\tg_cfg_pgxpZBuffer ^= 1;\n\t\t\tbreak;\n"
     REPLACE "\t\tcase SDL_SCANCODE_F4:\n\t\tcase SDL_SCANCODE_F5:\n\t\tcase SDL_SCANCODE_F6:\n\t\tcase SDL_SCANCODE_F7:\n\t\tcase SDL_SCANCODE_F8:\n\t\tcase SDL_SCANCODE_F9:\n\t\tcase SDL_SCANCODE_F10:\n\t\tcase SDL_SCANCODE_F11:\n\t\t\tPsyX_PortVideoHotkey(nKey);\n\t\t\tbreak;\n")
@@ -1555,7 +1552,7 @@ psycross_fixup(pad/PsyX_pad.cpp
 
 # The note in the upper left corner (osd.c) for PsyCross's own keys that do
 # something: F3 always, F12 when screenshots are built in, F1 and F2 in
-# Debug builds. Its F10 (VRAM.TGA, Debug builds) is gone: F10 is the port's.
+# Debug builds. Its F10 (VRAM.TGA, Debug builds) is gone.
 psycross_fixup(PsyX_main.cpp
     FIND    "\t\t\teprintwarn(\"wireframe mode: %d\\n\", g_dbg_wireframeMode);\n"
     REPLACE "\t\t\tport_osd_note(\"Wireframe: %s\", g_dbg_wireframeMode ? \"on\" : \"off\");\n")
