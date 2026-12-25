@@ -6,9 +6,21 @@
 file(GLOB_RECURSE PSYCROSS_SRCS_C   CONFIGURE_DEPENDS "${PSYCROSS_DIR}/src/*.[cC]")
 file(GLOB_RECURSE PSYCROSS_SRCS_CPP CONFIGURE_DEPENDS "${PSYCROSS_DIR}/src/*.cpp")
 
+# compared as they are, not as a regular expression: the folder's name can have
+# characters that mean something in one, such as parentheses
 foreach(_file IN LISTS _psycross_patched)
-    list(TRANSFORM PSYCROSS_SRCS_C   REPLACE "^${PSYCROSS_DIR}/src/${_file}$" "${PSYCROSS_FIXED_DIR}/${_file}")
-    list(TRANSFORM PSYCROSS_SRCS_CPP REPLACE "^${PSYCROSS_DIR}/src/${_file}$" "${PSYCROSS_FIXED_DIR}/${_file}")
+    set(_replaced FALSE)
+    foreach(_list PSYCROSS_SRCS_C PSYCROSS_SRCS_CPP)
+        list(FIND ${_list} "${PSYCROSS_DIR}/src/${_file}" _index)
+        if(NOT _index EQUAL -1)
+            list(REMOVE_AT ${_list} ${_index})
+            list(APPEND ${_list} "${PSYCROSS_FIXED_DIR}/${_file}")
+            set(_replaced TRUE)
+        endif()
+    endforeach()
+    if(NOT _replaced AND _file MATCHES "[.](c|C|cpp)$")
+        message(FATAL_ERROR "PsyCross: ${_file} has fixups but is not among the files to build")
+    endif()
 endforeach()
 
 set_source_files_properties(${PSYCROSS_SRCS_C}   PROPERTIES LANGUAGE C)
