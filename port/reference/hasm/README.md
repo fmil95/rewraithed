@@ -1,10 +1,6 @@
-# Hand-written C versions of HASM routines (not built)
+# First C versions of HASM routines (not built)
 
-Readable C translations of some routines from soul-re's `HASM_2.s`
-(`racos`, the three `G2Quat_*_S` routines, the collision routines and
-`ApplyMatrix_S`). They are **not compiled**: the build uses the versions that
-`tools/hasm2c.py` generates from the original assembly (see `cmake/Hasm.cmake`).
-
-They are kept as a starting point for readable replacements. Before one goes
-back into the build it should be checked against the recompiled original on
-random inputs, since the first attempt at these produced wrong animation poses.
+Register-by-register translations of some routines from soul-re's `HASM_2.s`,
+kept for comparison with the MIPS. The game uses the versions in
+`port/src/hasm`, which `port/tests/native/hasm.c` checks against the recompiled
+assembly. `ApplyMatrix_S` has no other C version; the game does not call it.

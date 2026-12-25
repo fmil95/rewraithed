@@ -23,6 +23,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "port/terrain_light.h"
 #include "settings.h"
 
 int port_earlier_areas_on(void);   /* port/src/mod_files.c */
@@ -695,14 +696,7 @@ LightInstance *port_qol_nearest_light(Instance *instance, LightInstance *light, 
     return nearest_light(instance, &center, 0, light, distance, &position);
 }
 
-/* DRAW_DisplayPolytopeList_S passes the light and its BSP-local position
- * to the face renderer in scratchpad words 0x18 through 0x24. */
-typedef struct
-{
-    LightInstance *light;
-    Vector position;
-} TerrainLight;
-
+/* Called by DRAW_DisplayPolytopeList_S (port/src/hasm/hasm_terrain.c). */
 LightInstance *port_qol_projectile_terrain_light(const BSPLeaf *leaf, const Position *offset, TerrainLight *terrain_light)
 {
     /* The renderer is always given its tree's globalOffset (GAMELOOP.c). */

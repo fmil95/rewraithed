@@ -7,8 +7,8 @@
  *    background follow the clock (Level.TODLighting, Level.TODbackColor).
  *    Sunbeams (BSP tree flag 0x40) fade out for the night. Called from
  *    GAMELOOP_Process, STREAM_FinishLoad and the plane shift in STREAM.c
- *    (fixups), and from the vertex objects' routine in HASM_2.s
- *    (cmake/Hasm.cmake).
+ *    (fixups), and from the vertex objects' routine
+ *    (port/src/hasm/hasm_vm.c).
  *  - The sun burns vampires by day only. Called from MON_CheckTerrain (fixup).
  *  - The music has its night mix outdoors. Called from ProcessInteractiveMusic
  *    in RAZIEL.c (fixup).
@@ -128,7 +128,7 @@ void port_daylight_tint(Level *level, long *r, long *g, long *b)
 
 /* The game writes a vertex in full light first. This puts the light of the time
  * over it, as far as the Material realm shows. */
-int port_daylight_vertex(Level *level, TVertex *v)
+void port_daylight_vertex(Level *level, TVertex *v)
 {
     int rgb[3];
     int fade = spectral(gameTrackerX.gameData.asmData.MorphTime != 1000);
@@ -138,8 +138,6 @@ int port_daylight_vertex(Level *level, TVertex *v)
     v->r0 = (v->r0 * between(rgb[0], FULL, fade)) >> 12;
     v->g0 = (v->g0 * between(rgb[1], FULL, fade)) >> 12;
     v->b0 = (v->b0 * between(rgb[2], FULL, fade)) >> 12;
-
-    return 0;
 }
 
 /* The terrain's colours in the Material realm. */

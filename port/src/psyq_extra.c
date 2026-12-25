@@ -60,7 +60,7 @@ void LoadAverageCol(u_char *v0, u_char *v1, long p0, long p1, u_char *v2)
 
 #endif /* !PORT_GAME_LIBGTE */
 
-/* RotMatrixZYX comes from the game's own assembly (cmake/Hasm.cmake). */
+/* RotMatrixZYX is with the C versions of the game's assembly (hasm/hasm_math.c). */
 
 /* --- libgpu ------------------------------------------------------------- */
 
