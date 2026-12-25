@@ -8,7 +8,8 @@
  * REWRAITHED_TEST_TP="frame,x,y,z,rotz[,area]": at that frame, put Raziel at
  * (x, y, z) in the area (the "local" position of a recording) facing rotz,
  * for automated runs that need him somewhere in
- * particular (only if he is in that area, when one is given). With
+ * particular (only if he is in that area, when one is given). Several, as for
+ * a walk through some areas, are separated by ";". With
  * REWRAITHED_TEST_TP_WORLD set, (x, y, z) is a world position instead.
  *
  * -allglyphs: every glyph and the most mana (all_glyphs below).
@@ -96,22 +97,14 @@ static void all_glyphs(void)
     printf("[rewraithed] -allglyphs: all glyphs, mana level %d\n", MANA_LEVEL_MAX);
 }
 
-void port_test_teleport(int frame)
+static void teleport(int frame, const char *tp)
 {
-    const char *tp = getenv("REWRAITHED_TEST_TP");
     Instance *player = gameTrackerX.playerInstance;
     char area[32];
     int f, x, y, z, r, n;
 
-    all_glyphs();
-
-    if ((tp == NULL) || (player == NULL))
-    {
-        return;
-    }
-
     area[0] = 0;
-    n = sscanf(tp, "%d,%d,%d,%d,%d,%31s", &f, &x, &y, &z, &r, area);
+    n = sscanf(tp, "%d,%d,%d,%d,%d,%31[^;]", &f, &x, &y, &z, &r, area);
 
     if ((n < 5) || (frame != f))
     {
@@ -142,5 +135,23 @@ void port_test_teleport(int frame)
         player->oldPos = player->position;
     }
 
-    printf("[rewraithed] teleported to %d,%d,%d (in the area)\n", x, y, z);
+    printf("[rewraithed] teleported to %d,%d,%d (in %s)\n", x, y, z, gameTrackerX.baseAreaName);
+}
+
+void port_test_teleport(int frame)
+{
+    const char *tp = getenv("REWRAITHED_TEST_TP");
+
+    all_glyphs();
+
+    while ((tp != NULL) && (*tp != 0) && (gameTrackerX.playerInstance != NULL))
+    {
+        teleport(frame, tp);
+        tp = strchr(tp, ';');
+
+        if (tp != NULL)
+        {
+            tp++;
+        }
+    }
 }

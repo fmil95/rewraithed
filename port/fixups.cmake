@@ -146,7 +146,14 @@ game_fixup(Game/GAMELOOP.c
 
 game_fixup(Game/STREAM.c
     FIND    "    gte_ldv3(&portal->t1[0], &portal->t1[1], &portal->t1[2]);\n"
-    REPLACE "    {\n        extern long port_fog_round(long color);\n\n        MainColor = port_fog_round(MainColor);\n        LevelColor = port_fog_round(LevelColor);\n    }\n\n    gte_ldv3(&portal->t1[0], &portal->t1[1], &portal->t1[2]);\n")
+    REPLACE "    {\n        extern long port_fog_round(long color);\n        extern int port_fog_rounded;\n\n        MainColor = port_fog_round(MainColor);\n        LevelColor = port_fog_round(LevelColor);\n\n        if (!port_fog_rounded && (MainColor == LevelColor))\n        {\n            return LevelColor & 0xFFFFFF;\n        }\n    }\n\n    gte_ldv3(&portal->t1[0], &portal->t1[1], &portal->t1[2]);\n")
+
+# GetFogColor rounds its result too, always: while the background is not
+# rounded, the opening jumped from step to step on its own (out4's square
+# flashing during a shift of realms).
+game_fixup(Game/STREAM.c
+    FIND    "    if (interp >= 4091)\n    {\n        Color &= 0xFFF8F8F8;\n"
+    REPLACE "    extern int port_fog_rounded;\n\n    if ((interp >= 4091) && port_fog_rounded)\n    {\n        Color &= 0xFFF8F8F8;\n")
 
 # Polygons without a texture are drawn with a white one, through the table that
 # makes 5-bit colours 8-bit (31 is 248): all of them came out 3% darker than
