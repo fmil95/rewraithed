@@ -18,6 +18,7 @@
 
 #include "PsyX/common/glad.h"
 #include "PsyX/PsyX_globals.h"
+#include "port/software.h"
 
 extern void GR_ReadVRAM(unsigned short *dst, int x, int y, int dst_w, int dst_h);
 
@@ -92,6 +93,19 @@ static void save_tpage4(const char *path, const char *spec)
     free(page);
 }
 
+/* the window's pixels: B, G, R, X, last row first */
+static void read_window(unsigned char *pixels, int w, int h)
+{
+    if (g_port_software)
+    {
+        port_software_read_window(pixels, w, h);
+    }
+    else
+    {
+        glReadPixels(0, 0, w, h, GL_BGRA, GL_UNSIGNED_BYTE, pixels);
+    }
+}
+
 static void save_framebuffer(const char *path)
 {
     int w = g_windowWidth;
@@ -99,7 +113,7 @@ static void save_framebuffer(const char *path)
     unsigned char *pixels = malloc((size_t)w * h * 4);
     SDL_Surface *surface;
 
-    glReadPixels(0, 0, w, h, GL_BGRA, GL_UNSIGNED_BYTE, pixels);
+    read_window(pixels, w, h);
 
     surface = SDL_CreateRGBSurfaceFrom(pixels, w, h, 32, w * 4, 0x00FF0000, 0x0000FF00, 0x000000FF, 0);
     SDL_SaveBMP(surface, path);
@@ -142,7 +156,7 @@ static void record_frame(void)
         bufH = h;
     }
 
-    glReadPixels(0, 0, w, h, GL_BGRA, GL_UNSIGNED_BYTE, pixels);
+    read_window(pixels, w, h);
 
     /* every other pixel, top row first */
     for (y = 0; y < hh; y++)

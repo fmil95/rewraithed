@@ -13,6 +13,7 @@
 #include "game_folders.h"
 
 enum { DISPLAY_WINDOWED, DISPLAY_FULLSCREEN, DISPLAY_BORDERLESS };
+enum { RENDERER_SOFTWARE, RENDERER_OPENGL };
 enum { SKIP_NONE, SKIP_TO_MENU, SKIP_TO_GAME };
 enum { MOVIES_PSX, MOVIES_PC, MOVIES_DC };
 
@@ -44,7 +45,10 @@ typedef struct
     int width;
     int height;
     int refresh;            /* fullscreen refresh rate in Hz; 0: the display's own */
-    int scaleLinear;        /* movies and 2D screens: 0 nearest, 1 bilinear */
+    int scaleLinear;        /* movies and 2D screens (with RENDERER_SOFTWARE, the
+                               whole picture): 0 nearest, 1 bilinear */
+    int renderer;           /* RENDERER_*: software has no filtering, PGXP or
+                               antialiasing */
     int vsync;
     int pillarbox;          /* keep 4:3 with bars */
     int noLetterbox;        /* no cutscene bars */

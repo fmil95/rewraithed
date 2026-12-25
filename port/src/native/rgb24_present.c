@@ -17,6 +17,7 @@
 #include "PsyX/common/glad.h"
 #include "PsyX/PsyX_globals.h"
 #include "settings.h"
+#include "port/software.h"
 
 extern void GR_ReadVRAM(unsigned short *dst, int x, int y, int dst_w, int dst_h);
 extern void GR_SwapWindow(void);
@@ -112,6 +113,33 @@ static int rgb_init(void)
     return 1;
 }
 
+static void present_software(int x, int y, int w, int h)
+{
+    int halfwords = (w * 3 + 1) / 2;
+    unsigned short *packed;
+
+    if ((w <= 0) || (h <= 0))
+    {
+        port_software_show_rgb(NULL, 0, 0, 0);
+        return;
+    }
+
+    if (frame_rgb != NULL)
+    {
+        port_software_show_rgb(frame_rgb, w, h, w * 3);
+        return;
+    }
+
+    packed = malloc((size_t)halfwords * h * sizeof(unsigned short));
+
+    if (packed != NULL)
+    {
+        GR_ReadVRAM(packed, x, y, halfwords, h);
+        port_software_show_rgb((const unsigned char *)packed, w, h, halfwords * 2);
+        free(packed);
+    }
+}
+
 /* Shows the 24-bit picture of width w pixels and height h whose packed
  * bytes start at VRAM (x, y); w == 0 shows black. Also presents. */
 void port_present_rgb24(int x, int y, int w, int h)
@@ -121,6 +149,12 @@ void port_present_rgb24(int x, int y, int w, int h)
     GLfloat clear_color[4];
     GLboolean blend, depth, scissor, stencil, cull;
     int halfwords = (w * 3 + 1) / 2;
+
+    if (g_port_software)
+    {
+        present_software(x, y, w, h);
+        return;
+    }
 
     glGetIntegerv(GL_CURRENT_PROGRAM, &program);
     glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &vao);

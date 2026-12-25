@@ -20,6 +20,10 @@ target_include_directories(test_uncut_map_files PRIVATE "${PORT_DIR}/src" "${POR
 target_link_libraries(test_uncut_map_files PRIVATE psycross winhttp)
 add_test(NAME uncut_map_files COMMAND ${PORT_TEST_RUNNER} $<TARGET_FILE:test_uncut_map_files>)
 
+include(software.cmake)
+set_target_properties(test_software PROPERTIES EXCLUDE_FROM_ALL FALSE)
+add_test(NAME software COMMAND ${PORT_TEST_RUNNER} $<TARGET_FILE:test_software>)
+
 add_test(NAME launcher COMMAND "${CMAKE_BINARY_DIR}/launcher/test_launcher")
 set_tests_properties(launcher PROPERTIES TIMEOUT 30 ENVIRONMENT "QT_QPA_PLATFORM=offscreen;SDL_VIDEODRIVER=dummy")
 

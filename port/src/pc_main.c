@@ -12,6 +12,7 @@
 #include "lost_levels.h"
 #include "port/gpu_hooks.h"
 #include "port/pgxp.h"
+#include "port/software.h"
 
 extern void PsyX_CDFS_Init(const char *imageFileName, int track, int sectorSize);
 
@@ -441,11 +442,13 @@ int main(int argc, char **argv)
      * compiles its shaders */
     g_cfg_swapInterval = port_settings.vsync;
     g_cfg_bilinearFiltering = port_settings.filtering;
-    g_port_pgxp = port_settings.pgxp;
+    g_port_software = (port_settings.renderer == RENDERER_SOFTWARE);
+    g_port_software_linear = port_settings.scaleLinear;
+    g_port_pgxp = port_settings.pgxp && !g_port_software;
     g_cfg_dithering = port_settings.dithering;
     g_cfg_pillarbox = port_settings.pillarbox;
 
-    if (port_settings.antialiasing > 1)
+    if ((port_settings.antialiasing > 1) && !g_port_software)
     {
         SDL_InitSubSystem(SDL_INIT_VIDEO);
         SDL_GL_SetAttribute(SDL_GL_MULTISAMPLEBUFFERS, 1);

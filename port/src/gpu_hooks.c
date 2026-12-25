@@ -19,6 +19,7 @@
 
 #include "common.h"
 #include "settings.h"
+#include "port/software.h"
 #include "PsyX/PsyX_public.h"
 #include "Game/GAMELOOP.h"
 
@@ -98,6 +99,12 @@ static void port_draw_vram_rect(const DRAWENV *env, int x, int y, int w, int h)
 
     /* the quads sample the GPU copy of VRAM: bring that rectangle up to date */
     PsyX_BeginScene();
+
+    if (g_port_software)
+    {
+        return;     /* VRAM is the picture */
+    }
+
     port_upload_vram_rect(x, y, x1 - x, y1 - y);
 
     /* a textured polygon also sets the GPU's current texture page, which the
@@ -826,7 +833,8 @@ void port_setup_vsync_pacing(int vsync)
         return;
     }
 
-    if ((rate >= 30) && ((rate % 30) == 0))
+    /* the Software renderer waits for one refresh at most */
+    if ((rate >= 30) && ((rate % 30) == 0) && !g_port_software)
     {
         vsync_mode = 1;
         PsyX_SetSwapInterval(rate / 30);

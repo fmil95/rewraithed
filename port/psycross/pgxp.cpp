@@ -222,7 +222,7 @@ void port_depth_store(void *corner, int z, int fade)
     }
 }
 
-static float depth_at(const void *corner)
+float port_depth_at(const void *corner)
 {
     unsigned int offset = (unsigned int)corner - PORT_PSX_RAM;
 
@@ -236,7 +236,7 @@ static float depth_at(const void *corner)
 
 int port_depth_has(const void *corner)
 {
-    return depth_at(corner) > 0.0f;
+    return port_depth_at(corner) > 0.0f;
 }
 
 int port_depth_fade(const void *corner)
@@ -282,7 +282,7 @@ void port_pgxp_vertex(char *index, const short *corner, float ofsX, float ofsY)
 {
     const PgxpPosition *p = position_at((unsigned int)corner);
     bool isExact = (p != NULL) && (p->z > 0.0f) && (p->word == *(const unsigned int *)corner);
-    float depth = depth_at(corner);
+    float depth = port_depth_at(corner);
 
     if ((isExact || (depth > 0.0f)) && (exactCount < MAX_VERTEX_BUFFER_SIZE))
     {

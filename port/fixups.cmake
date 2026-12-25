@@ -509,6 +509,75 @@ psycross_fixup(render/PsyX_render.cpp
     FIND    "\t\t\"\tvec4 dither(vec4 color) {\\n\"\\\n"
     REPLACE "\t\t\"\tvec4 dither(vec4 color) {\\n\"\\\n\t\t\"#ifdef NO_DITHERING\\n\"\\\n\t\t\"\t\treturn color;\\n\"\\\n\t\t\"#endif\\n\"\\\n")
 
+# The Software renderer (port/psycross/software.cpp, the launcher's Renderer
+# option): it takes the lists of primitives before PsyCross makes polygons for
+# OpenGL of them, and there is no OpenGL at all, so what PsyCross does with it
+# is left out. PsyCross's VRAM is the picture itself.
+psycross_fixup(render/PsyX_render.cpp
+    FIND    "int PsyX_PortTextureFilter(void);\n}\n"
+    REPLACE "int PsyX_PortTextureFilter(void);\n}\n#include \"port/software.h\"\n")
+
+psycross_fixup(render/PsyX_render.cpp
+    FIND    "#if USE_OPENGL\n\tSDL_GL_SetAttribute(SDL_GL_STENCIL_SIZE, 1);\n"
+    REPLACE "\tif (g_port_software)\n\t\treturn port_software_create_window(windowName, fullscreen);\n\n#if USE_OPENGL\n\tSDL_GL_SetAttribute(SDL_GL_STENCIL_SIZE, 1);\n")
+
+psycross_fixup(render/PsyX_render.cpp
+    FIND    "\tSDL_memset(vram, 0, VRAM_WIDTH * VRAM_HEIGHT * sizeof(unsigned short));\n"
+    REPLACE "\tSDL_memset(vram, 0, VRAM_WIDTH * VRAM_HEIGHT * sizeof(unsigned short));\n\n\tif (g_port_software)\n\t\treturn 1;\n\n")
+
+psycross_fixup(render/PsyX_render.cpp
+    FIND    "void GR_Shutdown()\n{\n"
+    REPLACE "void GR_Shutdown()\n{\n\tif (g_port_software)\n\t{\n\t\treturn;\n\t}\n\n")
+
+psycross_fixup(render/PsyX_render.cpp
+    FIND    "void GR_UpdateSwapIntervalState(int swapInterval)\n{\n"
+    REPLACE "void GR_UpdateSwapIntervalState(int swapInterval)\n{\n\tif (g_port_software)\n\t{\n\t\tport_software_swap_interval(swapInterval);\n\t\treturn;\n\t}\n\n")
+
+psycross_fixup(render/PsyX_render.cpp
+    FIND    "void GR_BeginScene()\n{\n"
+    REPLACE "void GR_BeginScene()\n{\n\tif (g_port_software)\n\t{\n\t\tport_software_begin();\n\t\treturn;\n\t}\n\n")
+
+psycross_fixup(render/PsyX_render.cpp
+    FIND    "void GR_EndScene()\n{\n"
+    REPLACE "void GR_EndScene()\n{\n\tif (g_port_software)\n\t{\n\t\treturn;\n\t}\n\n")
+
+psycross_fixup(render/PsyX_render.cpp
+    FIND    "void GR_ClearVRAM(int x, int y, int w, int h, unsigned char r, unsigned char g, unsigned char b)\n{\n"
+    REPLACE "void GR_ClearVRAM(int x, int y, int w, int h, unsigned char r, unsigned char g, unsigned char b)\n{\n\tif (g_port_software)\n\t{\n\t\tport_software_fill(x, y, w, h, r, g, b);\n\t\treturn;\n\t}\n\n")
+
+# the fill above, at the time the game asks for it, is all there is to clear
+psycross_fixup(render/PsyX_render.cpp
+    FIND    "void GR_Clear(int x, int y, int w, int h, unsigned char r, unsigned char g, unsigned char b)\n{\n"
+    REPLACE "void GR_Clear(int x, int y, int w, int h, unsigned char r, unsigned char g, unsigned char b)\n{\n\tif (g_port_software)\n\t{\n\t\treturn;\n\t}\n\n")
+
+psycross_fixup(render/PsyX_render.cpp
+    FIND    "void GR_ReadFramebufferDataToVRAM()\n{\n"
+    REPLACE "void GR_ReadFramebufferDataToVRAM()\n{\n\tif (g_port_software)\n\t{\n\t\treturn;\n\t}\n\n")
+
+psycross_fixup(render/PsyX_render.cpp
+    FIND    "void GR_StoreFrameBuffer(int x, int y, int w, int h)\n{\n"
+    REPLACE "void GR_StoreFrameBuffer(int x, int y, int w, int h)\n{\n\tif (g_port_software)\n\t{\n\t\tport_software_show_vram(x, y, w, h);\n\t\treturn;\n\t}\n\n")
+
+psycross_fixup(render/PsyX_render.cpp
+    FIND    "void GR_UpdateVRAM()\n{\n"
+    REPLACE "void GR_UpdateVRAM()\n{\n\tif (g_port_software)\n\t{\n\t\treturn;\n\t}\n\n")
+
+psycross_fixup(render/PsyX_render.cpp
+    FIND    "\t\tSDL_memcpy(dst, src, w * sizeof(short));\n"
+    REPLACE "\t\tSDL_memcpy(dst, src, w * sizeof(short));\n\n\t\tif (g_port_software && stride == VRAM_WIDTH && src >= vram && src < vram + VRAM_WIDTH * VRAM_HEIGHT)\n\t\t\tport_software_moved(dst, w);\n\n")
+
+psycross_fixup(render/PsyX_render.cpp
+    FIND    "\tPsyX_PortBeforeSwap();\n\tSDL_GL_SwapWindow(g_window);\n"
+    REPLACE "\tPsyX_PortBeforeSwap();\n\n\tif (g_port_software)\n\t\tport_software_swap();\n\telse\n\t\tSDL_GL_SwapWindow(g_window);\n\n")
+
+psycross_fixup(gpu/PsyX_GPU.cpp
+    FIND    "void ParsePrimitivesLinkedList(u_long* p, int singlePrimitive)\n{\n\tif (!p)\n\t\treturn;\n"
+    REPLACE "#include \"port/software.h\"\n\nvoid ParsePrimitivesLinkedList(u_long* p, int singlePrimitive)\n{\n\tif (!p)\n\t\treturn;\n\n\tif (g_port_software)\n\t{\n\t\tport_software_draw((unsigned int*)p, singlePrimitive);\n\t\treturn;\n\t}\n")
+
+psycross_fixup(gpu/PsyX_GPU.cpp
+    FIND    "\t// next code ideally should be called before EndScene\n"
+    REPLACE "\t// the Software renderer collects none\n\tif (g_splitIndex == 0 && g_vertexIndex == 0)\n\t{\n\t\tClearSplits();\n\t\treturn;\n\t}\n\n\t// next code ideally should be called before EndScene\n")
+
 # GNU C: zero-length array object.
 game_fixup(Game/DEBUG.c
     FIND    "DebugMenuLine debugSoundMenu[0];"
@@ -1560,7 +1629,7 @@ psycross_fixup(PsyX_main.cpp
     REPLACE "\t\t\t\t\tif ((SDL_GetModState() & KMOD_ALT) && event.type == SDL_KEYDOWN && !event.key.repeat)\n\t\t\t\t\t{\n\t\t\t\t\t\tPsyX_PortCycleDisplay();\n\t\t\t\t\t}\n\t\t\t\t\tbreak;\n")
 psycross_fixup(PsyX_main.cpp
     FIND    "extern void GR_ResetDevice();\n"
-    REPLACE "extern void GR_ResetDevice();\nextern \"C\" void PsyX_PortCycleDisplay(void);\n")
+    REPLACE "extern void GR_ResetDevice();\nextern \"C\" void PsyX_PortCycleDisplay(void);\n#include \"port/software.h\"\n")
 psycross_fixup(pad/PsyX_pad.cpp
     FIND    "\tif (g_sdlKeyboardState[mapping.kc_start])//START\n"
     REPLACE "\tif (g_sdlKeyboardState[mapping.kc_start] && !(SDL_GetModState() & KMOD_ALT))//START\n")
@@ -1582,7 +1651,7 @@ psycross_fixup(PsyX_main.cpp
     REPLACE "\t\t\tport_osd_note(\"Screenshot saved\");\n")
 psycross_fixup(PsyX_main.cpp
     FIND    "\t\t\teprintwarn(\"filtering mode: %d\\n\", g_cfg_bilinearFiltering);\n"
-    REPLACE "\t\t\tport_osd_note(\"Filtering: %s\", g_cfg_bilinearFiltering ? \"Bilinear\" : \"Off\");\n")
+    REPLACE "\t\t\tport_osd_note(\"Filtering: %s\", g_port_software ? \"not with the Software renderer\" : g_cfg_bilinearFiltering ? \"Bilinear\" : \"Off\");\n")
 game_fixup(Game/FONT.c
     FIND    "void FONT_Flush()\n{\n    long i;\n    FontChar *fontChar;\n\n"
     REPLACE "void port_osd_draw(void);\n\nvoid FONT_Flush()\n{\n    long i;\n    FontChar *fontChar;\n\n    port_osd_draw();\n\n")

@@ -26,6 +26,8 @@
 #include "PsyX/PsyX_public.h"
 #include "PsyX/PsyX_render.h"
 
+#include "port/software.h"
+
 extern SDL_Window *g_window;   /* PsyX_render.cpp */
 extern "C" DISPENV activeDispEnv;   /* PsyX_GPU.cpp */
 void GR_CopyRGBAFramebufferToVRAM(unsigned int *src, int x, int y, int w, int h, int update_vram, int flip_y);
@@ -129,10 +131,18 @@ void PsyX_PortSetFullscreenMode(int width, int height, int refresh)
             {
             }
 
-            glViewport(0, 0, g_windowWidth, g_windowHeight);
-            glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
-            glClear(GL_COLOR_BUFFER_BIT);
-            SDL_GL_SwapWindow(g_window);
+            if (g_port_software)
+            {
+                port_software_black();
+            }
+            else
+            {
+                glViewport(0, 0, g_windowWidth, g_windowHeight);
+                glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+                glClear(GL_COLOR_BUFFER_BIT);
+                SDL_GL_SwapWindow(g_window);
+            }
+
             SDL_Delay(10);
         }
     }
@@ -620,7 +630,14 @@ int PsyX_PortRestoreShownFrame(void)
     GLint readFbo = 0;
     GLint drawFbo = 0;
     GLint samples = 0;
-    GLboolean scissor = glIsEnabled(GL_SCISSOR_TEST);
+    GLboolean scissor;
+
+    if (g_port_software)
+    {
+        return 1;       /* it is still in VRAM */
+    }
+
+    scissor = glIsEnabled(GL_SCISSOR_TEST);
 
     if (!shownValid || (shownW != g_portViewW) || (shownH != g_portViewH))
     {
@@ -665,6 +682,12 @@ static void store_fbo_to_vram(GLuint srcFbo, int srcW, int srcH, int x, int y, i
 /* Writes the last frame shown into VRAM at (x, y, w, h), scaled to it. */
 void PsyX_PortStoreShownFrame(int x, int y, int w, int h)
 {
+    if (g_port_software)
+    {
+        port_software_keep_shown(x, y, w, h);
+        return;
+    }
+
     if (!shownValid)
     {
         return;
@@ -1252,6 +1275,19 @@ void PsyX_PortBeforeSwap(void)
     int h = g_portViewH;
     unsigned char *pixels;
 
+    if (g_port_software)
+    {
+        g_port_keep_frame = 0;
+
+        if (screenshotPending)
+        {
+            screenshotPending = 0;
+            port_software_screenshot();
+        }
+
+        return;
+    }
+
     /* only frames the game drew: pictures shown straight from the VRAM copy
      * (port/src/gpu_hooks.c) would be the empty pages PsyCross keeps there */
     if (g_port_keep_frame)
@@ -1431,6 +1467,20 @@ void PsyX_PortSetExtTexture(int slot, const unsigned char *rgba, int width, int 
         ext_width[slot] = width;
         ext_height[slot] = height;
     }
+}
+
+/* its RGBA pixels, for the Software renderer; NULL when the slot has none */
+const unsigned char *PsyX_PortExtPixels(int slot, int *width, int *height)
+{
+    if ((slot < 0) || (slot >= PORT_EXT_TEXTURES) || (ext_rgba[slot] == NULL))
+    {
+        return NULL;
+    }
+
+    *width = ext_width[slot];
+    *height = ext_height[slot];
+
+    return ext_rgba[slot];
 }
 
 /* 0 when the slot has no texture: the primitive is drawn from VRAM */

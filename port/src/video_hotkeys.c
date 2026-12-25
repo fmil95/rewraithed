@@ -4,7 +4,8 @@
  * this build does not have, give way to these; fixup in PsyX_main.cpp):
  *
  *  F4   Scaling: Nearest, Bilinear (movies and full-screen 2D pictures,
- *       such as the legal and loading screens; not the 3D game, F3 is that)
+ *       such as the legal and loading screens; not the 3D game, F3 is that.
+ *       With the Software renderer, the whole picture)
  *  F5   VSync: on, off
  *  F6   FPS limit: 30, 60
  *  F7   PGXP: on, off
@@ -29,6 +30,7 @@
 #include "settings.h"
 #include "port/gpu_hooks.h"
 #include "port/pgxp.h"
+#include "port/software.h"
 
 extern int g_cfg_swapInterval;              /* PsyCross: VSync */
 extern int g_cfg_pillarbox;
@@ -51,6 +53,7 @@ void PsyX_PortVideoHotkey(int scancode)
     {
     case SDL_SCANCODE_F4:
         port_settings.scaleLinear = !port_settings.scaleLinear;
+        g_port_software_linear = port_settings.scaleLinear;
         port_osd_note("Scaling: %s", port_settings.scaleLinear ? "Bilinear" : "Nearest");
         break;
 
@@ -68,6 +71,12 @@ void PsyX_PortVideoHotkey(int scancode)
         break;
 
     case SDL_SCANCODE_F7:
+        if (g_port_software)
+        {
+            port_osd_note("PGXP: not with the Software renderer");
+            break;
+        }
+
         port_settings.pgxp = !port_settings.pgxp;
         g_port_pgxp = port_settings.pgxp;
         port_osd_note("PGXP: %s", on_off(port_settings.pgxp));
@@ -82,7 +91,12 @@ void PsyX_PortVideoHotkey(int scancode)
     case SDL_SCANCODE_F9:
         port_settings.dithering = !port_settings.dithering;
         g_cfg_dithering = port_settings.dithering;
-        PsyX_PortRebuildShaders();
+
+        if (!g_port_software)
+        {
+            PsyX_PortRebuildShaders();
+        }
+
         port_osd_note("Dithering: %s", on_off(port_settings.dithering));
         break;
     }

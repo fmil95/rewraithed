@@ -36,6 +36,9 @@ void port_pgxp_project(int vx, int vy, int vz);
 void port_pgxp_vertex(char *index, const short *corner, float ofsX, float ofsY);
 int port_pgxp_pass(int pass, const GrVertex *vertices, int count);
 
+/* the depth of a polygon's corner, 0 without */
+float port_depth_at(const void *corner);
+
 /* the polygon with this first corner has depths */
 int port_depth_has(const void *corner);
 int port_depth_fade(const void *corner);

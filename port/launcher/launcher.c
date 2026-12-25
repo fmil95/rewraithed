@@ -357,10 +357,13 @@ static void build_ui(HWND hwnd)
         L"Windowed and borderless keep the desktop's own rate.");
     y += 36;
     combo_row(hwnd, L"Scaling", 24, y, 96, 124, 176, ID_SCALING,
-        L"How movies and 2D screens are enlarged to the window. Nearest keeps their pixels sharp, Bilinear smooths them.");
+        L"How movies and 2D screens are enlarged to the window, and with the Software renderer the whole picture. "
+        L"Nearest keeps their pixels sharp, Bilinear smooths them.");
     y += 36;
     combo_row(hwnd, L"Renderer", 24, y, 96, 124, 176, ID_RENDERER,
-        L"The graphics API the game draws with. OpenGL 3.3 is the only one for now.");
+        L"What draws the game. OpenGL 3.3 uses the graphics card, at the full resolution. Software uses only the "
+        L"processor and draws as the PlayStation did: at its own resolution and in its 15-bit colors, which Dithering "
+        L"was made for. It has no Filtering, PGXP or Antialiasing.");
     y += 36;
     yes_no_row(hwnd, L"VSync", 24, y, 96, 124, ID_VSYNC_YES,
         L"Waits for the monitor to finish each refresh before showing a new frame, which stops tearing.");
@@ -532,6 +535,8 @@ static void build_ui(HWND hwnd)
     combo_add(ID_SCALING, L"Nearest");
     combo_add(ID_SCALING, L"Bilinear");
 
+    /* in RENDERER_* order */
+    combo_add(ID_RENDERER, L"Software");
     combo_add(ID_RENDERER, L"OpenGL 3.3");
 
     combo_add(ID_FILTERING, L"Off");
@@ -602,6 +607,20 @@ static void area_earlier_item(void)
     }
 }
 
+/* what the Software renderer does not have cannot be chosen with it; the
+ * choices stay, for OpenGL */
+static void enable_renderer_options(void)
+{
+    static const int ids[] = { ID_FILTERING, ID_PGXP_YES, ID_PGXP_NO, ID_AA };
+    BOOL on = combo_get(ID_RENDERER) != RENDERER_SOFTWARE;
+    int i;
+
+    for (i = 0; i < COUNT(ids); i++)
+    {
+        EnableWindow(GetDlgItem(main_window, ids[i]), on);
+    }
+}
+
 static void show_settings(void)
 {
     int i;
@@ -660,7 +679,7 @@ static void show_settings(void)
 
     combo_set(ID_RESOLUTION, sel);
     combo_set(ID_SCALING, settings.scaleLinear ? 1 : 0);
-    combo_set(ID_RENDERER, 0);
+    combo_set(ID_RENDERER, settings.renderer);
     yes_no_set(ID_VSYNC_YES, settings.vsync);
     yes_no_set(ID_PILLAR_YES, settings.pillarbox);
     yes_no_set(ID_NOLB_YES, settings.noLetterbox);
@@ -731,6 +750,7 @@ static void show_settings(void)
     sel = ((settings.fpsLimit > 30) || (settings.fpsLimit <= 0)) ? 1 : 0;
 
     combo_set(ID_FPS, sel);
+    enable_renderer_options();
 }
 
 static void read_settings(void)
@@ -750,6 +770,7 @@ static void read_settings(void)
     }
 
     settings.scaleLinear = combo_get(ID_SCALING) == 1;
+    settings.renderer = (combo_get(ID_RENDERER) == RENDERER_SOFTWARE) ? RENDERER_SOFTWARE : RENDERER_OPENGL;
     settings.vsync = yes_no_get(ID_VSYNC_YES);
     settings.pillarbox = yes_no_get(ID_PILLAR_YES);
     settings.noLetterbox = yes_no_get(ID_NOLB_YES);
@@ -1243,6 +1264,9 @@ static LRESULT CALLBACK main_proc_options(HWND hwnd, UINT msg, WPARAM wp, LPARAM
 
         switch (id)
         {
+        case ID_RENDERER:
+            enable_renderer_options();
+            return 0;
         case ID_DC_YES:
             yes_no_set(ID_DC_YES, dc_found(NULL) || dc_find(hwnd, L"Use DC Models"));
             return 0;
