@@ -152,6 +152,7 @@ static void add_light(Drm *d, int light)
     for (i = 0; i < g32(d, T(d) + T_NUMVERTICES) * 3; i++)
     {
         d->body[ptr(d, T(d) + T_VERTICES) + i / 3 * VERTEX_SIZE + 8 + i % 3] = (unsigned char)light;
+        p16(d, ptr(d, T(d) + T_MORPHCOLOR) + i / 3 * 2, light >> 3);
     }
 }
 
@@ -326,7 +327,7 @@ static void test_caves(void)
     }
 }
 
-/* mrlock1 has the disc's light and cameras */
+/* mrlock1 has the disc's spectral light and cameras, and February's material light */
 static void test_look(void)
 {
     Drm *d = &room[M1];
@@ -334,11 +335,11 @@ static void test_look(void)
     long v;
     int i;
 
-    scenario = "the entrance has the disc's light";
+    scenario = "the entrance has the disc's light in the spectral realm only: the fire is gone";
 
     for (v = 0; v < COUNT(m1_piece) * 4; v++)
     {
-        CHECK(d->body[ptr(d, T(d) + T_VERTICES) + v * VERTEX_SIZE + 8] == 80);
+        CHECK((d->body[ptr(d, T(d) + T_VERTICES) + v * VERTEX_SIZE + 8] == 50) && (g16(d, ptr(d, T(d) + T_MORPHCOLOR) + v * 2) == (80 >> 3)));
     }
 
     scenario = "the entrance has the disc's cameras";

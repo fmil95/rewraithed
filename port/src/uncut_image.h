@@ -42,10 +42,13 @@ typedef void (*UncutAddFile)(void *ctx, const char *path, const unsigned char *d
 #define ANI_SIZE        0x20    /* a picture that moves: DrMoveAniTexDestInfo, then its frames */
 #define ANI_FRAMES      0x18    /* their count */
 #define FRAME_SIZE      8
+#define MORPH_SIZE      14      /* MorphVertex: how far the corner moves, its number, and its place */
 #define SIGNAL_END      15
 #define SIGNAL_STREAM   18
 
 /* Level and Event fields */
+#define L_UNIT_FLAGS    0xCC    /* Level.unitFlags: under water (1), outdoors, and the music */
+#define FLAG_FORGE      0x100   /* the forges' part of the music (ProcessInteractiveMusic) */
 #define L_EVENTS        0xDC    /* PuzzleInstances: a count, then the events */
 #define L_PLAN_MARKERS  0xE0    /* a count and a list: x, y, z and the ID */
 #define L_SOUNDS        0xE8    /* the count of SFXMkr, then the list */
@@ -55,6 +58,7 @@ typedef void (*UncutAddFile)(void *ctx, const char *path, const unsigned char *d
 #define E_ACTIONS       0x18
 #define EVENT_SIZE      0x1C
 #define SFXMKR_SIZE     0x24
+#define ROT_KEY_SIZE    10      /* SplineRotKey: the frames, and the turn as a quaternion */
 
 /* a unit's textures (.crm): the header, then a block of words */
 #define BLOCK_W         512

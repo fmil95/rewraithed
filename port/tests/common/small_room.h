@@ -148,6 +148,7 @@ static void small_room(Drm *d, const SmallRoom *r)
             p16(d, signal + 4, p->num);
             p32(d, signal + 8, SIGNAL_STREAM);
             p32(d, signal + 12, p->num);
+            set_name16(d, signal + 20, (p->to != NULL) ? p->to : "nowhere,0");
             p32(d, signal + 36, SIGNAL_END);
             p32(d, record + 0x10, p->num);
             set_name16(d, record, (p->to != NULL) ? p->to : "nowhere,0");

@@ -127,27 +127,6 @@ static unsigned char *read_route(void *ctx, const char *build, const char *path,
 
 /* --- the builders, in the game's order: the first file with a path is the one that it loads --- */
 
-static int routes(UncutReadFile read, UncutAddFile add, void *ctx, char *report, size_t size)
-{
-    (void)read;
-
-    return uncut_routes(read_route, add, ctx, report, size);
-}
-
-static int undercity(UncutReadFile read, UncutAddFile add, void *ctx, char *report, size_t size)
-{
-    (void)read;
-
-    return uncut_undercity(read_route, add, ctx, report, size);
-}
-
-static int spirit_forge(UncutReadFile read, UncutAddFile add, void *ctx, char *report, size_t size)
-{
-    (void)read;
-
-    return uncut_spirit_forge(read_route, add, ctx, report, size);
-}
-
 static int spirit_cast(UncutReadFile read, UncutAddFile add, void *ctx, char *report, size_t size)
 {
     return uncut_spirit_cast_anim(read, read_april, add, ctx, report, size);
@@ -177,22 +156,28 @@ static int lost_music(UncutReadFile read, UncutAddFile add, void *ctx, char *rep
     return 1;
 }
 
+/* a builder with its own rooms, or a way of uncut_routes.c */
 static const struct
 {
     const char *name;
     int (*build)(UncutReadFile read, UncutAddFile add, void *ctx, char *report, size_t size);
     UncutReadFile read;
+    UncutWay way;               /* without `build` */
 } builder[] =
 {
     { "the Fire Forge", uncut_fire_forge, read_disc },
     { "the Sunlight Forge", uncut_sunlight_forge, read_sunlight },
     { "huba16's health upgrade", uncut_huba16, read_disc },
     { "the second Kain fight", uncut_kain2, read_disc },
-    { "the ways to the Smokestack and the Oracle's Cave", routes, NULL },
+    { "the ways to the Smokestack and the Oracle's Cave", NULL, NULL, WAY_SMOKESTACK },
     { "Turel's fight", uncut_turel_scene, read_both },
     { "the way to the Retreat", uncut_lair_retreat, read_both },
-    { "the Undercity", undercity, NULL },
-    { "the Spirit Forge", spirit_forge, NULL },
+    { "the Undercity", NULL, NULL, WAY_UNDERCITY },
+    { "the Spirit Forge", NULL, NULL, WAY_SPIRIT_FORGE },
+    { "the way to the Sound Glyph", NULL, NULL, WAY_SOUND_GLYPH },
+    { "the way to the Sunlight Glyph", NULL, NULL, WAY_SUNLIGHT_GLYPH },
+    { "the way to the Force Glyph", NULL, NULL, WAY_FORCE_GLYPH },
+    { "the Sound Forge", NULL, NULL, WAY_SOUND_FORGE },
     { "the Lost Levels' music", lost_music, read_lost },
     { "the Spirit Glyph's cast", spirit_cast, read_disc },
     { "a possessed Turelim's arms", monster_clip, read_disc },
@@ -212,6 +197,12 @@ typedef struct
 static Made made[MAX_FILES];
 static int count, again;        /* the files, and those that the second run made */
 static UncutReadFile reader;
+
+static int build(int i, UncutAddFile add, char *report, size_t size)
+{
+    return (builder[i].build != NULL) ? builder[i].build(builder[i].read, add, NULL, report, size) :
+        uncut_way(builder[i].way, read_route, add, NULL, report, size);
+}
 
 static void add_file(void *ctx, const char *path, const unsigned char *data, long size)
 {
@@ -250,7 +241,7 @@ static void test_builders(void)
         before = again = count;
         mallopt(M_PERTURB, 0x35);
 
-        if (!builder[i].build(reader, add_file, NULL, report, sizeof(report)))
+        if (!build(i, add_file, report, sizeof(report)))
         {
             fault("the builder refuses:", report);
             continue;
@@ -258,7 +249,7 @@ static void test_builders(void)
 
         CHECK(count > before);
         mallopt(M_PERTURB, 0xCA);
-        CHECK(builder[i].build(reader, add_again, NULL, report, sizeof(report)) && (again == count));
+        CHECK(build(i, add_again, report, sizeof(report)) && (again == count));
     }
 
     mallopt(M_PERTURB, 0);
@@ -830,7 +821,8 @@ static Prop *find_prop(const char *name)
             CHECK(prop->object->modelList[i] != NULL);
         }
 
-        prop->object = (prop->object->vramSize.x == -1) ? prop->object : NULL;
+        /* its pictures are in the room's block, and the game draws it (INSTANCE_IntroduceInstance) */
+        prop->object = ((prop->object->vramSize.x == -1) && !(prop->object->oflags2 & 0x80)) ? prop->object : NULL;
     }
 
     return prop;

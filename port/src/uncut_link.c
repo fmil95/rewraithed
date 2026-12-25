@@ -11,10 +11,8 @@
  * must have their images where their texture entries look. Rooms that were
  * not converted as neighbours (lost_levels.c) do not have this.
  *
- * Called from uncut_lair_retreat.c, uncut_oracle_route.c, uncut_smokestack.c,
- * uncut_morlock_caves.c, uncut_morlock_water.c, uncut_routes.c,
- * uncut_spirit_forge.c, uncut_turel_water.c, uncut_undercity.c and
- * uncut_undercity_rooms.c, which change copies of the rooms at start-up.
+ * Called from the level builders (uncut_*.c), which change copies of the rooms at
+ * start-up.
  */
 #include <math.h>
 #include <stdio.h>
@@ -281,8 +279,7 @@ int turn_portal(Drm *d, int num)
     return portal != 0;
 }
 
-/* the place of corner `k` of a face */
-static void face_corner(Drm *d, long face, int k, int at[3])
+void face_corner(Drm *d, long face, int k, int at[3])
 {
     long v = ptr(d, T(d) + T_VERTICES) + (g16(d, face + k * 2) & 0xFFFF) * VERTEX_SIZE;
     int i;
@@ -439,6 +436,19 @@ static long nearest_corner(Drm *d, long faces, const int at[3], double *far)
     return best;
 }
 
+/* 1 for a place in the portal's box, or up to `reach` outside it */
+static int near_portal(Drm *d, long portal, const int at[3], int reach)
+{
+    int k, near = (portal != 0);
+
+    for (k = 0; k < 3; k++)
+    {
+        near = near && (at[k] >= g16(d, portal + 0x18 + k * 2) - reach) && (at[k] <= g16(d, portal + 0x20 + k * 2) + reach);
+    }
+
+    return near;
+}
+
 /* Corners of the room moved by at most `by`. Each sphere and box grows by
  * it, and each plane's sides reach that much further across the plane. */
 static void loosen(Drm *d, int by)
@@ -484,14 +494,14 @@ int fit_rim(Drm *d, int num, Drm *from, const short shift[3], int reach)
     for (i = 0; (i < nf * 3) && (portal != 0) && (moved != NULL) && !d->bad; i++)
     {
         long face = ptr(d, T(d) + T_FACES) + (i / 3) * FACE_SIZE, v = g16(d, face + (i % 3) * 2) & 0xFFFF, to;
-        int at[3], on = 1;
+        int at[3], on;
         double r;
 
         face_corner(d, face, (int)(i % 3), at);
+        on = near_portal(d, portal, at, RIM_SLACK);
 
         for (k = 0; k < 3; k++)
         {
-            on &= (at[k] >= g16(d, portal + 0x18 + k * 2) - 2) && (at[k] <= g16(d, portal + 0x20 + k * 2) + 2);
             at[k] -= shift[k];
         }
 
@@ -528,10 +538,67 @@ int fit_rim(Drm *d, int num, Drm *from, const short shift[3], int reach)
         }
     }
 
+    /* The list of the corners that move in the spectral realm has their places too */
+    for (i = ptr(d, T(d) + T_MORPHDIFF); (i != 0) && (moves > 0) && (g16(d, i + 6) >= 0) && !d->bad; i += MORPH_SIZE)
+    {
+        long v = g16(d, i + 6);
+
+        for (k = 0; (k < 3) && (v < nv) && moved[v]; k++)
+        {
+            p16(d, i + 8 + k * 2, g16(d, ptr(d, T(d) + T_VERTICES) + v * VERTEX_SIZE + k * 2));
+        }
+    }
+
     free(moved);
     loosen(d, (int)ceil(by));
 
     return (moves > 0) && !d->bad;
+}
+
+void hold_rim(Drm *d, int num, int reach)
+{
+    enum { HELD = 1, MOVES = 2 };
+    long portal = find_portal(d, num), normals = ptr(d, T(d) + T_MORPHNORMALS), nv = g32(d, T(d) + T_NUMVERTICES), at, i;
+    unsigned char *corner = (unsigned char *)calloc((size_t)nv + 1, 1);
+    int k;
+
+    d->bad |= (corner == NULL);
+
+    for (at = ptr(d, T(d) + T_MORPHDIFF); (at != 0) && !d->bad && (g16(d, at + 6) >= 0); at += MORPH_SIZE)
+    {
+        const int place[3] = { g16(d, at + 8), g16(d, at + 10), g16(d, at + 12) };
+        int held = near_portal(d, portal, place, reach);
+
+        for (k = 0; (k < 3) && held; k++)
+        {
+            p16(d, at + k * 2, 0);
+        }
+
+        if (g16(d, at + 6) < nv)
+        {
+            corner[g16(d, at + 6)] = (unsigned char)(held ? HELD : MOVES);
+        }
+    }
+
+    for (i = 0; (i < g32(d, T(d) + T_NUMFACES)) && (normals != 0) && !d->bad; i++)
+    {
+        long face = ptr(d, T(d) + T_FACES) + i * FACE_SIZE;
+        int all = 0;
+
+        for (k = 0; k < 3; k++)
+        {
+            long v = g16(d, face + k * 2) & 0xFFFF;
+
+            all |= (v < nv) ? corner[v] : 0;
+        }
+
+        if (all == HELD)
+        {
+            p16(d, normals + i * 2, g16(d, face + 8));
+        }
+    }
+
+    free(corner);
 }
 
 /* --- terrain --- */
@@ -572,6 +639,206 @@ long find_tree(Drm *d, int id)
     }
 
     return 0;
+}
+
+int face_in_box(Drm *d, long face, const short low[3], const short high[3])
+{
+    int k, i, at[3], in = 1;
+
+    for (k = 0; k < 3; k++)
+    {
+        face_corner(d, face, k, at);
+
+        for (i = 0; i < 3; i++)
+        {
+            in = in && (at[i] >= low[i]) && (at[i] <= high[i]);
+        }
+    }
+
+    return in;
+}
+
+void drop_face(Drm *d, long leaf, int i)
+{
+    long faces = ptr(d, T(d) + T_FACES), morph = ptr(d, T(d) + T_MORPHNORMALS), n = g16(d, leaf + 0xC) - 1;
+    long face = ptr(d, leaf + 8) + i * FACE_SIZE, last = ptr(d, leaf + 8) + n * FACE_SIZE;
+
+    if ((i > n) || (last + FACE_SIZE > d->size))
+    {
+        d->bad = 1;
+        return;
+    }
+
+    memcpy(d->body + face, d->body + last, FACE_SIZE);
+
+    if (morph != 0)
+    {
+        p16(d, morph + (face - faces) / FACE_SIZE * 2, g16(d, morph + (last - faces) / FACE_SIZE * 2));
+    }
+
+    /* The free place shows no picture. The game looks for the water's surface in all
+     * places of the list, also the free ones (STREAM_CalculateWaterLevel). */
+    p16(d, last + 10, -1);
+    p16(d, last + 6, 0);
+    p16(d, leaf + 0xC, (int)n);
+}
+
+/* the faces of the first terrain group that are in the box leave it, or those that are not (`in` is 0) */
+static int drop_side(Drm *d, const short low[3], const short high[3], int in)
+{
+    long tree = ptr(d, T(d) + T_TREES), leaf = ptr(d, tree + 4), end = ptr(d, tree + 8);
+    int dropped = 0, i;
+
+    for (; (leaf < end) && !d->bad; leaf += LEAF_SIZE)
+    {
+        for (i = g16(d, leaf + 0xC) - 1; (i >= 0) && !d->bad; i--)
+        {
+            if (face_in_box(d, ptr(d, leaf + 8) + i * FACE_SIZE, low, high) == in)
+            {
+                drop_face(d, leaf, i);
+                dropped++;
+            }
+        }
+    }
+
+    return dropped;
+}
+
+int drop_faces(Drm *d, const short low[3], const short high[3])
+{
+    return drop_side(d, low, high, 1);
+}
+
+int list_corners(Drm *d, const short low[3], const short high[3], short (*corner)[3], int most)
+{
+    int corners = 0, at[3], n, k, order;
+    long i;
+
+    for (i = 0; (i < g32(d, T(d) + T_NUMFACES) * 3) && !d->bad; i++)
+    {
+        long face = ptr(d, T(d) + T_FACES) + i / 3 * FACE_SIZE;
+
+        face_corner(d, face, (int)(i % 3), at);
+
+        for (k = 0; (k < 3) && (at[k] >= low[k]) && (at[k] <= high[k]); k++)
+        {
+        }
+
+        if ((k < 3) || !is_drawn(d, face))
+        {
+            continue;
+        }
+
+        /* from the end to its place: by z, then y, then x */
+        for (n = corners, order = 1; n > 0; n--)
+        {
+            for (k = 2, order = 0; (k >= 0) && (order == 0); k--)
+            {
+                order = at[k] - corner[n - 1][k];
+            }
+
+            if (order >= 0)
+            {
+                break;
+            }
+        }
+
+        if (order == 0)
+        {
+            continue;
+        }
+
+        if (corners == most)
+        {
+            return 0;
+        }
+
+        memmove(corner[n + 1], corner[n], (size_t)(corners++ - n) * sizeof(corner[0]));
+
+        for (k = 0; k < 3; k++)
+        {
+            corner[n][k] = (short)at[k];
+        }
+    }
+
+    return d->bad ? 0 : corners;
+}
+
+#define TWIN_FAR        2       /* a later room's corners are up to this much away */
+
+static int same_corners(Drm *d, long face, Drm *other, long otherFace)
+{
+    int a[3], b[3], k, i, same = 1;
+
+    for (k = 0; k < 3; k++)
+    {
+        face_corner(d, face, k, a);
+        face_corner(other, otherFace, k, b);
+
+        for (i = 0; i < 3; i++)
+        {
+            same = same && (abs(a[i] - b[i]) <= TWIN_FAR);
+        }
+    }
+
+    return same;
+}
+
+/* the texture entry of a face that shows one of the pictures at their new places, or 0 */
+static long picture_entry(Drm *d, long face, const ImageMove *picture, int pictures)
+{
+    long entry = ptr(d, T(d) + T_TEXSTART) + (g16(d, face + 10) & 0xFFFF);
+    int i;
+    Tex x;
+
+    if (!is_drawn(d, face) || (entry + ENTRY_SIZE > d->size))
+    {
+        return 0;
+    }
+
+    read_tex(d->body + entry, &x);
+
+    for (i = 0; i < pictures; i++)
+    {
+        if ((x.clutX == picture[i].toClutX) && (x.clutY == picture[i].toClutY))
+        {
+            return entry;
+        }
+    }
+
+    return 0;
+}
+
+int take_pictures(Drm *d, Drm *from, const ImageMove *picture, int pictures, const short low[3], const short high[3])
+{
+    long faces = g32(d, T(d) + T_NUMFACES), others = g32(from, T(from) + T_NUMFACES), i, k;
+    int made = 0;
+
+    for (k = 0; (k < others) && !d->bad && !from->bad; k++)
+    {
+        long like = ptr(from, T(from) + T_FACES) + k * FACE_SIZE, entry = picture_entry(from, like, picture, pictures);
+
+        for (i = 0; (i < faces) && (entry != 0) && !d->bad; i++)
+        {
+            long face = ptr(d, T(d) + T_FACES) + i * FACE_SIZE, end = ptr(d, T(d) + T_TEXEND);
+
+            if (is_drawn(d, face) && face_in_box(d, face, low, high) && same_corners(d, face, from, like))
+            {
+                p16(d, face + 10, (int)(end - ptr(d, T(d) + T_TEXSTART)));
+                insert(d, end, ENTRY_SIZE);
+
+                if (d->bad || (end - ptr(d, T(d) + T_TEXSTART) + ENTRY_SIZE > 0xFFFF))
+                {
+                    return made;
+                }
+
+                memcpy(d->body + end, from->body + entry, ENTRY_SIZE);
+                made++;
+            }
+        }
+    }
+
+    return made;
 }
 
 long signal_leaf(Drm *d)
@@ -635,7 +902,7 @@ static void fit_bounds(Drm *d, long leaf)
     put_bounds(d, leaf, box);
 }
 
-/* a leaf with the faces from `face` on */
+/* a leaf with the faces from `face` on, and at least with the bounds `box` */
 static void put_leaf(Drm *d, long leaf, long face, long faces, const int box[6])
 {
     p32(d, leaf + 8, ptr(d, T(d) + T_FACES) + face * FACE_SIZE);
@@ -643,6 +910,17 @@ static void put_leaf(Drm *d, long leaf, long face, long faces, const int box[6])
     p16(d, leaf + 0xC, (int)faces);
     p16(d, leaf + 0xE, 2);
     put_bounds(d, leaf, box);
+}
+
+/* a leaf with the faces from `face` on, which are ready */
+static void fill_leaf(Drm *d, long leaf, long face, long faces)
+{
+    int box[6];
+
+    face_corner(d, ptr(d, T(d) + T_FACES) + face * FACE_SIZE, 0, box);
+    memcpy(box + 3, box, 3 * sizeof(int));
+    put_leaf(d, leaf, face, faces, box);
+    fit_bounds(d, leaf);
 }
 
 void put_tree(Drm *d, long index, long face, int faces, const int box[6], int flags, int id)
@@ -771,7 +1049,7 @@ static void write_part(const RoomPart *p, Drm *d, long nv, long nf, long ne, lon
     Drm *from = p->from;
     long leaf = ptr(from, p->tree + 4), end = ptr(from, p->tree + 8);
     long morph = ptr(d, T(d) + T_MORPHCOLOR), other = ptr(from, T(from) + T_MORPHCOLOR), n;
-    int box[6], i, k;
+    int i, k;
 
     for (n = 0; n < p->numVertices; n++)
     {
@@ -827,10 +1105,7 @@ static void write_part(const RoomPart *p, Drm *d, long nv, long nf, long ne, lon
 
         if (nf > first)
         {
-            face_corner(d, ptr(d, T(d) + T_FACES) + first * FACE_SIZE, 0, box);
-            memcpy(box + 3, box, 3 * sizeof(int));
-            put_leaf(d, to, first, nf - first, box);
-            fit_bounds(d, to);
+            fill_leaf(d, to, first, nf - first);
             to += LEAF_SIZE;
         }
     }
@@ -898,7 +1173,7 @@ static long grow_tree(Drm *d, long index, long leaves)
 {
     long tree = ptr(d, T(d) + T_TREES) + index * TREE_SIZE, root, nodes = leaves - 1;
 
-    if (g16(d, ptr(d, tree + 4) + 0xC) == 0)
+    if ((ptr(d, tree + 4) + LEAF_SIZE == ptr(d, tree + 8)) && (g16(d, ptr(d, tree + 4) + 0xC) == 0))
     {
         append(d, 4);       /* else the end of the list before it is the new root, and moves with it when the tree grows */
         root = append(d, nodes * NODE_SIZE + leaves * LEAF_SIZE);
@@ -967,19 +1242,27 @@ static int add_part(Drm *d, long index, RoomPart *p)
     return done;
 }
 
-int copy_part(Drm *d, int num, Drm *from, int there, const short at[3], const short look[3])
+/* The way from the room `from` to its place beside `d`: 1, or 0 for no such
+ * doorway. The game puts the lowest corners of the two doorways at one place
+ * (STREAM_ConnectStream). */
+static int room_shift(Drm *d, int num, Drm *from, int there, int shift[3])
 {
     long portal = find_portal(d, num), other = find_portal(from, there);
-    RoomPart p = { from, ptr(from, T(from) + T_TREES), at, look };
     int k;
 
-    /* the game puts the lowest corners of the two doorways at one place (STREAM_ConnectStream) */
     for (k = 0; k < 3; k++)
     {
-        p.shift[k] = g16(d, portal + 0x18 + k * 2) - g16(from, other + 0x18 + k * 2);
+        shift[k] = g16(d, portal + 0x18 + k * 2) - g16(from, other + 0x18 + k * 2);
     }
 
-    return (portal != 0) && (other != 0) && add_part(d, 0, &p);
+    return (portal != 0) && (other != 0);
+}
+
+int copy_part(Drm *d, int num, Drm *from, int there, const short at[3], const short look[3])
+{
+    RoomPart p = { from, ptr(from, T(from) + T_TREES), at, look };
+
+    return room_shift(d, num, from, there, p.shift) && add_part(d, 0, &p);
 }
 
 int take_group(Drm *d, Drm *from, int id, const short at[3], const short look[3], const int shift[3])
@@ -1087,9 +1370,41 @@ static long wall_entry(Drm *d, const short like[3])
     return -1;
 }
 
+/* the part of a picture that a texture entry shows: the lowest u and v, then the highest */
+static void picture_box(const unsigned char *entry, int uv[4])
+{
+    int k;
+
+    for (k = 0; k < 2; k++)
+    {
+        uv[k] = MIN(entry[k], MIN(entry[4 + k], entry[8 + k]));
+        uv[2 + k] = MAX(entry[k], MAX(entry[4 + k], entry[8 + k]));
+    }
+}
+
+/* Face `face` and the texture entry at `entry`, which has the picture already, become half
+ * `half` of a rectangle. `corner` goes round it from the picture's lower left on. */
+static void put_half(Drm *d, long face, long entry, int half, const long corner[4], const int uv[4])
+{
+    static const int part[2][3] = { { 0, 1, 2 }, { 0, 2, 3 } };
+    long at = ptr(d, T(d) + T_FACES) + face * FACE_SIZE, to = ptr(d, T(d) + T_TEXSTART) + entry;
+    int k;
+
+    for (k = 0; (k < 3) && !d->bad; k++)
+    {
+        int c = part[half][k];
+
+        d->body[to + k * 4] = (unsigned char)uv[((c == 1) || (c == 2)) ? 2 : 0];
+        d->body[to + k * 4 + 1] = (unsigned char)uv[(c > 1) ? 1 : 3];
+        p16(d, at + k * 2, (int)corner[c]);
+    }
+
+    p16(d, at + 10, (int)entry);
+    set_normal(d, face);
+}
+
 int add_wall(Drm *d, const Wall *wall, const short like[3], int id)
 {
-    static const int half[2][3] = { { 0, 1, 2 }, { 0, 2, 3 } };
     int tiles = wall->columns * wall->rows - wall->openColumns * wall->openRows, uv[4], i, k, c;
     int box[6] = { wall->at[0], wall->at[1], wall->at[2], wall->at[0] + wall->columns * TILE, wall->at[1], wall->at[2] + wall->rows * TILE };
     long nv = g32(d, T(d) + T_NUMVERTICES), nf = g32(d, T(d) + T_NUMFACES), nt = g32(d, T(d) + T_NUMTREES), old = nf;
@@ -1103,14 +1418,7 @@ int add_wall(Drm *d, const Wall *wall, const short like[3], int id)
 
     memcpy(image, d->body + ptr(d, T(d) + T_TEXSTART) + entry, ENTRY_SIZE);
 
-    for (k = 0; k < 2; k++)         /* the tile: its lowest u and v, then its highest */
-    {
-        uv[k] = (image[k] < image[4 + k]) ? image[k] : image[4 + k];
-        uv[k] = (image[8 + k] < uv[k]) ? image[8 + k] : uv[k];
-        uv[2 + k] = (image[k] > image[4 + k]) ? image[k] : image[4 + k];
-        uv[2 + k] = (image[8 + k] > uv[2 + k]) ? image[8 + k] : uv[2 + k];
-    }
-
+    picture_box(image, uv);
     grow_terrain(d, tiles * 4, tiles * 2, 1);
     insert(d, ptr(d, T(d) + T_TEXEND), tiles * 2 * ENTRY_SIZE);
 
@@ -1148,23 +1456,15 @@ int add_wall(Drm *d, const Wall *wall, const short like[3], int id)
             }
         }
 
-        for (k = 0; k < 6; k++)
+        for (k = 0; k < 2; k++, nf++, entries += ENTRY_SIZE)
         {
-            long face = ptr(d, T(d) + T_FACES) + (nf + k / 3) * FACE_SIZE, e = ptr(d, T(d) + T_TEXSTART) + entries;
+            const long corner[4] = { nv, nv + 1, nv + 2, nv + 3 };
 
-            c = half[k / 3][k % 3];
-            memcpy(d->body + e + k * 4, image + k % 3 * 4, 4);
-            d->body[e + k * 4] = (unsigned char)uv[((c == 1) || (c == 2)) ? 2 : 0];
-            d->body[e + k * 4 + 1] = (unsigned char)uv[(c > 1) ? 1 : 3];
-            p16(d, face + k % 3 * 2, (int)nv + c);
-            p16(d, face + 10, (int)entries + k / 3 * ENTRY_SIZE);
+            memcpy(d->body + ptr(d, T(d) + T_TEXSTART) + entries, image, ENTRY_SIZE);
+            put_half(d, nf, entries, k, corner, uv);
         }
 
-        set_normal(d, nf);
-        set_normal(d, nf + 1);
         nv += 4;
-        nf += 2;
-        entries += 2 * ENTRY_SIZE;
     }
 
     put_tree(d, nt, old, tiles * 2, box, 0, id);
@@ -1184,7 +1484,6 @@ void name_music(Drm *d, const char *music)
 
 /* --- a prototype's room in the place of the disc's --- */
 
-#define L_UNIT_FLAGS    0xCC    /* Level.unitFlags: outdoors, and its music */
 #define L_DAYLIGHT      0x13C   /* Level.TODLighting and the times' other colours and fogs */
 #define DAYLIGHT_SIZE   0x44
 
@@ -1202,19 +1501,109 @@ static void take_daylight(Drm *d, Drm *disc)
 }
 
 /* The room gets the disc's unit number for `name`. Its events wait for its own
- * signals, so they get it too. 1, or 0 for no events or other ones. */
+ * signals, so they get it too. 1, or 0 for an event that waits for more. */
 static int name_unit(Drm *d, const char *name)
 {
     long unit = g32(d, L_UNIT_ID);
     int others;
 
     p32(d, L_UNIT_ID, hash_unit(name));
+    move_event_objects(d, EVENT_ID_SIGNAL, unit, hash_unit(name), &others);
 
-    return (move_event_objects(d, EVENT_ID_SIGNAL, unit, hash_unit(name), &others) > 0) && (others == 0) && !d->bad;
+    return (others == 0) && !d->bad;
 }
 
-/* the room's object list. That of a prototype has objects that the disc lacks. */
-static void name_objects(Drm *d, const char *const *object, int objects)
+/* the first texture entry that shows the picture at (x, y) of the block, or 0 */
+static long entry_showing(Drm *d, int x, int y)
+{
+    long e, end = ptr(d, T(d) + T_TEXEND);
+    Tex t;
+
+    for (e = ptr(d, T(d) + T_TEXSTART); (e < end) && !d->bad; e += ENTRY_SIZE)
+    {
+        read_tex(d->body + e, &t);
+
+        if ((t.x0 == x) && (t.y0 == y) && (t.y1 == y + 63))
+        {
+            return e;
+        }
+    }
+
+    return 0;
+}
+
+int add_quads(Drm *d, const short (*corner)[3], int corners, const Quad *quad, int quads)
+{
+    long nv = g32(d, T(d) + T_NUMVERTICES), nf = g32(d, T(d) + T_NUMFACES), index[QUAD_CORNERS], entries, faces = 0, nodes, tree, v;
+    int added = 0, i, k, light[6];
+
+    for (i = 0; i < corners; i++)
+    {
+        for (v = 0; (v < nv) && (memcmp(d->body + ptr(d, T(d) + T_VERTICES) + v * VERTEX_SIZE, corner[i], 6) != 0); v++)
+        {
+        }
+
+        index[i] = (v < nv) ? v : nv + added++;
+    }
+
+    for (i = 0; i < quads; i++)
+    {
+        faces += (quad[i].at[3] != quad[i].at[2]) ? 2 : 1;
+    }
+
+    grow_terrain(d, added, (int)faces, 0);
+    entries = ptr(d, T(d) + T_TEXEND) - ptr(d, T(d) + T_TEXSTART);
+    insert(d, ptr(d, T(d) + T_TEXEND), faces * ENTRY_SIZE);
+
+    if ((index[0] >= nv) || (entries + faces * ENTRY_SIZE > 0xFFFF) || (ptr(d, T(d) + T_MORPHCOLOR) == 0) || d->bad)
+    {
+        return 0;
+    }
+
+    for (i = 1; i < corners; i++)
+    {
+        long to = ptr(d, T(d) + T_VERTICES) + index[i] * VERTEX_SIZE;
+
+        if (index[i] >= nv)
+        {
+            memcpy(d->body + to, d->body + ptr(d, T(d) + T_VERTICES) + index[i - 1] * VERTEX_SIZE, VERTEX_SIZE);
+            memcpy(d->body + to, corner[i], 6);
+            get_light(d, index[i - 1], light);
+            put_light(d, index[i], light);
+        }
+    }
+
+    for (i = 0, v = nf; i < quads; i++)
+    {
+        const Quad *q = &quad[i];
+        const long own[4] = { index[q->at[0]], index[q->at[1]], index[q->at[2]], index[q->at[3]] };
+        long from = entry_showing(d, q->x, q->y);
+        int uv[4];
+
+        if (from == 0)
+        {
+            return 0;
+        }
+
+        picture_box(d->body + from, uv);
+
+        for (k = 0; k < ((q->at[3] != q->at[2]) ? 2 : 1); k++, v++, entries += ENTRY_SIZE)
+        {
+            memcpy(d->body + ptr(d, T(d) + T_TEXSTART) + entries, d->body + from, ENTRY_SIZE);
+            put_half(d, v, entries, k, own, uv);
+        }
+    }
+
+    nodes = grow_tree(d, 0, 1);
+    tree = ptr(d, T(d) + T_TREES);
+    fill_leaf(d, ptr(d, tree + 8) - LEAF_SIZE, nf, faces);
+    join_leaves(d, tree, nodes);
+
+    return !d->bad;
+}
+
+/* A new list: that of a prototype has objects that the disc lacks. */
+void name_objects(Drm *d, const char *const *object, int objects)
 {
     long names = append(d, 4);
     int i;
@@ -1359,10 +1748,7 @@ int keep_place(Drm *d, Drm *disc, const char *name, long firstId, const char *co
 
 /* --- light --- */
 
-#define TWIN_FAR        2       /* the later room's corners are up to this much away */
-
-/* a corner's light: 0 to 2 are the material realm's, of 255, 3 to 5 the spectral one's, of 31 */
-static void get_light(Drm *d, long v, int light[6])
+void get_light(Drm *d, long v, int light[6])
 {
     long at = ptr(d, T(d) + T_VERTICES) + v * VERTEX_SIZE + 8, morph = ptr(d, T(d) + T_MORPHCOLOR);
     int spectral = g16(d, morph + v * 2), k;
@@ -1373,10 +1759,10 @@ static void get_light(Drm *d, long v, int light[6])
     }
 }
 
-static void put_light(Drm *d, long v, const int light[6])
+void put_light(Drm *d, long v, const int light[6])
 {
     long at = ptr(d, T(d) + T_VERTICES) + v * VERTEX_SIZE + 8, morph = ptr(d, T(d) + T_MORPHCOLOR);
-    int spectral = g16(d, morph + v * 2) & 0x8000, k;
+    int spectral = g16(d, morph + v * 2) & 0x8000, material = g16(d, at - 2) & 0x8000, k;
 
     for (k = 0; k < 6; k++)
     {
@@ -1389,9 +1775,12 @@ static void put_light(Drm *d, long v, const int light[6])
         else if (at + k < d->size)
         {
             d->body[at + k] = (unsigned char)value;
+            material |= (value >> 3) << (k * 5);
         }
     }
 
+    /* TVertex.rgb15: the light that comes back after a shift, and with the time of day */
+    p16(d, at - 2, material);
     p16(d, morph + v * 2, spectral);
 }
 
@@ -1506,7 +1895,7 @@ static const Corner *nearest_twin(const Corner *corner, long count, const Corner
     return near;
 }
 
-int take_light(Drm *d, Drm *like, const int shift[3])
+int take_light(Drm *d, Drm *like, const int shift[3], int material)
 {
     long count = g32(d, T(d) + T_NUMVERTICES), twins, v;
     Corner *corner;
@@ -1527,7 +1916,7 @@ int take_light(Drm *d, Drm *like, const int shift[3])
 
         for (k = 0; k < 6; k++)
         {
-            light[k] = corner[v].own[k] + change[k];
+            light[k] = corner[v].own[k] + (((k >= 3) || material) ? change[k] : 0);
         }
 
         put_light(d, v, light);
@@ -1536,6 +1925,164 @@ int take_light(Drm *d, Drm *like, const int shift[3])
     free(corner);
 
     return (twins * 2 > count) && !d->bad && !like->bad;
+}
+
+int join_light(Drm *d, int num, Drm *from, int there, int reach)
+{
+    long portal = find_portal(d, num), count = g32(d, T(d) + T_NUMVERTICES), v;
+    int shift[3], joined = 0, k;
+
+    if ((ptr(d, T(d) + T_MORPHCOLOR) == 0) || (ptr(from, T(from) + T_MORPHCOLOR) == 0) || !room_shift(d, num, from, there, shift))
+    {
+        return 0;
+    }
+
+    for (v = 0; (v < count) && !d->bad && !from->bad; v++)
+    {
+        int at[3], light[6], near;
+        long other;
+        double far;
+
+        for (k = 0; k < 3; k++)
+        {
+            at[k] = g16(d, ptr(d, T(d) + T_VERTICES) + v * VERTEX_SIZE + k * 2);
+        }
+
+        near = near_portal(d, portal, at, reach);
+
+        for (k = 0; k < 3; k++)
+        {
+            at[k] -= shift[k];
+        }
+
+        /* the trigger has corners there too, without light */
+        other = near ? nearest_corner(from, g32(from, T(from) + T_NUMFACES), at, &far) : -1;
+
+        if ((other >= 0) && (far <= reach))
+        {
+            get_light(from, other, light);
+            put_light(d, v, light);
+            joined++;
+        }
+    }
+
+    return (joined > 0) && !d->bad && !from->bad;
+}
+
+/* a face of the first terrain group of `d` has the corners of the other room's face, and leaves: 1, or 0 for no such face */
+static int drop_twin(Drm *d, Drm *other, long face)
+{
+    long tree = ptr(d, T(d) + T_TREES), leaf = ptr(d, tree + 4), end = ptr(d, tree + 8);
+    int i;
+
+    for (; (leaf < end) && !d->bad; leaf += LEAF_SIZE)
+    {
+        for (i = 0; (i < g16(d, leaf + 0xC)) && !d->bad; i++)
+        {
+            if (same_corners(d, ptr(d, leaf + 8) + i * FACE_SIZE, other, face))
+            {
+                drop_face(d, leaf, i);
+                return 1;
+            }
+        }
+    }
+
+    return 0;
+}
+
+int take_faces(Drm *d, Drm *from, const short low[3], const short high[3], const int shift[3])
+{
+    static const short all[3] = { 0, 0, 0 };
+    long nv = g32(d, T(d) + T_NUMVERTICES), nf = g32(d, T(d) + T_NUMFACES), leaf, i;
+    unsigned char *leaves = (unsigned char *)calloc((size_t)nf + 1, 1);     /* 1: this face of `d` goes */
+    RoomPart p = { from, ptr(from, T(from) + T_TREES), all, all };
+    int light[6], at[3], k, ok;
+    double far;
+
+    if ((leaves == NULL) || (ptr(d, T(d) + T_MORPHCOLOR) == 0) || (ptr(from, T(from) + T_MORPHCOLOR) == 0))
+    {
+        free(leaves);
+        return 0;
+    }
+
+    /* only what `d` lacks stays in `from`, at its place in `d` */
+    for (i = 0; (i < g32(from, T(from) + T_NUMVERTICES) * 3) && !from->bad; i++)
+    {
+        long to = ptr(from, T(from) + T_VERTICES) + (i / 3) * VERTEX_SIZE + (i % 3) * 2;
+
+        p16(from, to, g16(from, to) + shift[i % 3]);
+    }
+
+    drop_side(from, low, high, 0);
+
+    for (i = 0; (i < nf) && !d->bad && !from->bad; i++)
+    {
+        long face = ptr(d, T(d) + T_FACES) + i * FACE_SIZE;
+
+        leaves[i] = is_drawn(d, face) && face_in_box(d, face, low, high) && !drop_twin(from, d, face);
+    }
+
+    ok = add_part(d, 0, &p);
+
+    /* The light is that of all old faces, also of those that go. A new corner that is on
+     * an old one is exactly there, so no gap shows. */
+    for (i = nv; ok && (i < g32(d, T(d) + T_NUMVERTICES)); i++)
+    {
+        long to = ptr(d, T(d) + T_VERTICES) + i * VERTEX_SIZE, near;
+
+        for (k = 0; k < 3; k++)
+        {
+            at[k] = g16(d, to + k * 2);
+        }
+
+        near = nearest_corner(d, nf, at, &far);
+        ok = (near >= 0) && !d->bad;
+
+        if (ok)
+        {
+            get_light(d, near, light);
+            put_light(d, i, light);
+        }
+
+        if (ok && (far <= TWIN_FAR))
+        {
+            memcpy(d->body + to, d->body + ptr(d, T(d) + T_VERTICES) + near * VERTEX_SIZE, 6);
+        }
+    }
+
+    for (leaf = ptr(d, ptr(d, T(d) + T_TREES) + 4); ok && (leaf < ptr(d, ptr(d, T(d) + T_TREES) + 8)) && !d->bad; leaf += LEAF_SIZE)
+    {
+        for (k = g16(d, leaf + 0xC) - 1; (k >= 0) && !d->bad; k--)
+        {
+            i = (ptr(d, leaf + 8) - ptr(d, T(d) + T_FACES)) / FACE_SIZE + k;
+
+            if ((i >= 0) && (i < nf) && leaves[i])
+            {
+                drop_face(d, leaf, k);
+            }
+        }
+    }
+
+    free(leaves);
+
+    return ok && !d->bad;
+}
+
+#define L_COLORS        0x3C    /* Level.backColorR: what is behind the fog, in the two realms */
+#define L_FOG           0x44    /* Level.fogFar: far and near of the two realms and of the water */
+#define L_HOLD_FOG      0xA4    /* Level.holdFogFar, and near */
+
+void take_fog(Drm *d, Drm *from)
+{
+    memcpy(d->body + L_FOG, from->body + L_FOG, 12);
+    memcpy(d->body + L_HOLD_FOG, from->body + L_HOLD_FOG, 4);
+}
+
+void take_water(Drm *d, Drm *from)
+{
+    take_fog(d, from);
+    take_daylight(d, from);
+    memcpy(d->body + L_COLORS, from->body + L_COLORS, 8);
 }
 
 int take_script(Drm *d, Drm *disc, int number)
@@ -1553,6 +2100,265 @@ int take_script(Drm *d, Drm *disc, int number)
     free(w);
 
     return ok;
+}
+
+/* --- a quarter turn, (x, y) -> (-y, x), about the origin --- */
+
+#define SFXMKR_PLACE    0x14    /* _SFXMkr.pos */
+
+static void turn(Drm *d, long off)
+{
+    int x = g16(d, off), y = g16(d, off + 2);
+
+    p16(d, off, -y);
+    p16(d, off + 2, x);
+}
+
+static void turn32(Drm *d, long off)
+{
+    long x = g32(d, off), y = g32(d, off + 4);
+
+    p32(d, off, -y);
+    p32(d, off + 4, x);
+}
+
+/* a box: min x y z at `lo`, max x y z at `hi` */
+static void turn_box(Drm *d, long lo, long hi)
+{
+    int x0 = g16(d, lo), y0 = g16(d, lo + 2), x1 = g16(d, hi), y1 = g16(d, hi + 2);
+
+    p16(d, lo, -y1);
+    p16(d, lo + 2, x0);
+    p16(d, hi, -y0);
+    p16(d, hi + 2, x1);
+}
+
+static void turn_light_list(Drm *d, long list)
+{
+    long groups, i, r;
+
+    if (list == 0)
+    {
+        return;
+    }
+
+    groups = ptr(d, list + 8);
+
+    for (i = 0; (groups != 0) && (i < g32(d, list + 4)) && !d->bad; i++)
+    {
+        for (r = 0; r < 3; r++)
+        {
+            turn(d, groups + i * 0x40 + r * 6);      /* lightMatrix: a light's direction per row */
+        }
+    }
+}
+
+/* The normals have x >= 0 (x & 0x1FFF), and x's top 3 bits have the main axis
+ * (0 x, 1 y, 2 z). The other half is reached by a negative index.
+ * Turned, x and y swap axes. A normal whose x turns negative is stored the other way
+ * round. So the faces that use it take it negated, also in the spectral realm. */
+static const char *turn_normals(Drm *d)
+{
+    long t = T(d), o = ptr(d, t + T_NORMALS), n = g32(d, t + T_NUMNORMALS), i;
+    unsigned char *flipped = (unsigned char *)calloc((size_t)(n > 0 ? n : 1), 1);
+    long faces = ptr(d, t + T_FACES), morph = ptr(d, t + T_MORPHNORMALS), nf = g32(d, t + T_NUMFACES);
+
+    if ((flipped == NULL) || (o == 0) || (faces == 0))
+    {
+        free(flipped);
+        return "no normals";
+    }
+
+    for (i = 1; i < n; i++)
+    {
+        int sx = g16(d, o + i * 6), x = sx & 0x1FFF, axis = (sx >> 13) & 7;
+        int nx = -g16(d, o + i * 6 + 2), ny = x, nz = g16(d, o + i * 6 + 4);
+
+        axis = (axis == 0) ? 1 : ((axis == 1) ? 0 : axis);
+
+        if (nx < 0)
+        {
+            nx = -nx;
+            ny = -ny;
+            nz = -nz;
+            flipped[i] = 1;
+        }
+
+        p16(d, o + i * 6, nx | (axis << 13));
+        p16(d, o + i * 6 + 2, ny);
+        p16(d, o + i * 6 + 4, nz);
+    }
+
+    for (i = 0; i < nf; i++)
+    {
+        int f = g16(d, faces + i * FACE_SIZE + 8);
+
+        if ((f != 0) && (abs(f) < n) && flipped[abs(f)])
+        {
+            p16(d, faces + i * FACE_SIZE + 8, -f);
+        }
+
+        if (morph != 0)
+        {
+            f = g16(d, morph + i * 2);
+
+            if ((f != 0) && (abs(f) < n) && flipped[abs(f)])
+            {
+                p16(d, morph + i * 2, -f);
+            }
+        }
+    }
+
+    free(flipped);
+
+    return NULL;
+}
+
+const char *turn_room(Drm *d)
+{
+    long t = T(d), i, k, o, n;
+    const char *odd;
+
+    /* what no room that turns has */
+    static const struct { long off; const char *what; } none[] = {
+        { 0x10, "spot lights" }, { 0x18, "point lights" }, { 0x20, "spectral spot lights" },
+        { 0x28, "spectral point lights" }, { 0x30, "background objects" }, { 0x58, "cameras" },
+        { 0x64, "vertex groups" }, { 0x84, "hot spots" }, { L_PLAN_MARKERS, "planning markers" }
+    };
+
+    for (i = 0; i < (long)(sizeof(none) / sizeof(none[0])); i++)
+    {
+        if (g32(d, none[i].off) != 0)
+        {
+            return none[i].what;
+        }
+    }
+
+    /* terrain vertices, morph data, normals */
+    o = ptr(d, t + T_VERTICES);
+    for (i = 0; i < g32(d, t + T_NUMVERTICES); i++)
+    {
+        turn(d, o + i * VERTEX_SIZE);
+    }
+
+    o = ptr(d, t + T_MORPHDIFF);
+    while ((o != 0) && (g16(d, o + 6) >= 0) && !d->bad)
+    {
+        turn(d, o);             /* spectral delta */
+        turn(d, o + 8);         /* material position */
+        o += MORPH_SIZE;
+    }
+
+    if ((odd = turn_normals(d)) != NULL)
+    {
+        return odd;
+    }
+
+    /* intros (position, spectral position, facing) and their paths. A path's turns are in
+     * the room's axes, not in the object's (SCRIPT_InstanceSplineSet), so they turn too */
+    o = ptr(d, t + 0x0C);
+    for (i = 0; i < g32(d, t + 0x08); i++)
+    {
+        long it = o + i * INTRO_SIZE, ms, rz;
+
+        turn(d, it + 0x20);
+        turn(d, it + 0x44);
+        rz = (g16(d, it + 0x1C) + 1024) & 4095;
+        p16(d, it + 0x1C, (rz >= 2048) ? rz - 4096 : rz);
+
+        if ((ms = ptr(d, it + 0x38)) != 0)
+        {
+            long spl = ptr(d, ms), keys = (spl != 0) ? ptr(d, spl) : 0;
+            long turns = ptr(d, ms + 4), turnKeys = (turns != 0) ? ptr(d, turns) : 0;
+
+            for (k = 0; (keys != 0) && (k < g16(d, spl + 4)); k++)
+            {
+                turn(d, keys + 0x20 * k + 2);
+                turn32(d, keys + 0x20 * k + 8);
+                turn32(d, keys + 0x20 * k + 0x14);
+            }
+
+            for (k = 0; (turnKeys != 0) && (k < g16(d, turns + 4)) && !d->bad; k++)
+            {
+                turn(d, turnKeys + ROT_KEY_SIZE * k + 2);
+            }
+        }
+    }
+
+    /* portals: triangles and box */
+    o = ptr(d, t + T_PORTALS);
+    for (i = 0; (o != 0) && (i < g32(d, o)); i++)
+    {
+        long p = o + 4 + i * PORTAL_SIZE;
+
+        for (k = 0; k < 3; k++)
+        {
+            turn(d, p + 0x2C + 8 * k);
+            turn(d, p + 0x44 + 8 * k);
+        }
+
+        turn_box(d, p + 0x18, p + 0x20);
+    }
+
+    /* VM objects (position, and the offsets of moving ones) */
+    n = g32(d, 0x08);
+    o = ptr(d, 0x0C);
+    for (i = 0; (o != 0) && (i < n); i++)
+    {
+        long vm = o + 0x3C * i, tl;
+
+        turn(d, vm + 0x10);
+
+        if ((g16(d, vm) & 0x8) && ((tl = ptr(d, vm + 0x20)) != 0))
+        {
+            for (k = 0; (k < g32(d, vm + 0x1C)) && (ptr(d, tl + 4 * k) != 0) && !d->bad; k++)
+            {
+                long tab = ptr(d, tl + 4 * k), m;
+
+                for (m = 0; (m < g32(d, tab)) && !d->bad; m++)
+                {
+                    turn(d, tab + 4 + 6 * m);
+                }
+            }
+        }
+    }
+
+    /* BSP trees: the offsets, the nodes (spheres and planes) and the leaves (spheres and
+     * boxes). A plane (a, b, c) . p = d turns with its normal, and d stays. */
+    o = ptr(d, t + T_TREES);
+    for (i = 0; i < g32(d, t + T_NUMTREES); i++)
+    {
+        long tree = o + i * TREE_SIZE;
+        long root = ptr(d, tree), leaves = ptr(d, tree + 4), end = ptr(d, tree + 8);
+
+        turn(d, tree + 0x0C);
+        turn(d, tree + 0x14);
+
+        for (k = root; (k != 0) && (k < leaves) && !d->bad; k += NODE_SIZE)
+        {
+            turn(d, k);
+            turn(d, k + 8);
+            turn(d, k + 0x1C);
+        }
+
+        for (k = leaves; (k != 0) && (k < end) && !d->bad; k += LEAF_SIZE)
+        {
+            turn(d, k);
+            turn_box(d, k + 0x10, k + 0x16);
+            turn_box(d, k + 0x1C, k + 0x22);
+            turn(d, k + 0x28);
+        }
+    }
+
+    turn_light_list(d, ptr(d, 0x04));
+    turn_light_list(d, ptr(d, 0x54));
+
+    for (i = 0; (i < g32(d, L_SOUNDS)) && !d->bad; i++)
+    {
+        turn(d, ptr(d, L_SOUNDS + 4) + i * SFXMKR_SIZE + SFXMKR_PLACE);
+    }
+
+    return NULL;
 }
 
 /* --- textures --- */

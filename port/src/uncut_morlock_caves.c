@@ -131,7 +131,7 @@ static int fit_altar(Drm *d)
         const short death[] = { OBJ(pose), ATTR(ATTR_ANIMATE), ATTR(ATTR_ANIMATION), NUM(DISC_DEATH), SET };
         const Edit edit = { old, COUNT(old), NULL, 0, death, COUNT(death) };
 
-        return edit_script(d, scene, E_ACTIONS, &edit, 1);
+        return edit_script(d, scene, E_ACTIONS, 0, &edit, 1);
     }
 }
 
@@ -180,8 +180,9 @@ int morlock_caves(Drm *mrlock1, Drm *mrlock7, Drm *mrlock8, Drm *city20, Drm *di
 {
     int i;
 
-    /* the light first: the names and doorways do not change the corners */
-    if (!take_light(mrlock1, disc1, entrance.shift) || !take_place(mrlock1, disc1, "mrlock1", &entrance, 1, 0) || !add_birds(mrlock1, disc1))
+    /* The light first: the names and doorways do not change the corners. In the material
+     * realm it stays February's. The disc's has the glow of the fire, which is gone. */
+    if (!take_light(mrlock1, disc1, entrance.shift, 0) || !take_place(mrlock1, disc1, "mrlock1", &entrance, 1, 0) || !add_birds(mrlock1, disc1))
     {
         return 0;
     }

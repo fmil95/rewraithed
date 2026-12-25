@@ -1319,9 +1319,8 @@ static int load_mod_file(ModFile *m)
     return 1;
 }
 
-/* -uncut: the snow canyon leads to the Smokestack, Dumah's area to the Oracle's
- * Cave, and the Citadel to the Undercity (uncut_routes.c). The files are those of
- * the disc, the Lost Levels and the three prototypes. */
+/* -uncut: the ways between rooms as in the prototypes (uncut_routes.c). The files are
+ * those of the disc, the Lost Levels and the three prototypes. */
 static unsigned char *routes_read(void *ctx, const char *build, const char *path, long *size)
 {
     char (*image)[600] = ctx;
@@ -1345,8 +1344,7 @@ static void routes_add(void *ctx, const char *path, const unsigned char *data, l
 
 /* The builder's rooms, from the player's discs. `unit` are the two rooms that
  * the disc does not have: they borrow the directory of `source`. NULL: none. */
-static void add_uncut_way(int (*build)(RouteRead read, UncutAddFile add, void *ctx, char *report, size_t reportSize),
-                          const char *made, const char *off, const char *const unit[2], const char *source)
+static void add_uncut_way(UncutWay way, const char *made, const char *off, const char *const unit[2], const char *source)
 {
     char report[700];
     char image[PROTO_DISC_COUNT][600];
@@ -1357,7 +1355,7 @@ static void add_uncut_way(int (*build)(RouteRead read, UncutAddFile add, void *c
         found = proto_disc_locate(i, image[i], sizeof(image[i]), report, sizeof(report));
     }
 
-    if (!found || !build(routes_read, routes_add, image, report, sizeof(report)))
+    if (!found || !uncut_way(way, routes_read, routes_add, image, report, sizeof(report)))
     {
         printf("[rewraithed] -uncut: %s: %s\n", off, report);
         return;
@@ -1375,11 +1373,16 @@ static void add_uncut_way(int (*build)(RouteRead read, UncutAddFile add, void *c
 /* not with earlier areas, as the Fire Forge */
 static void add_uncut_routes(void)
 {
-    static const char *const unit[] = { "adda1", "adda2" };
+    static const char *const unit[] = { "adda1", "adda2" }, *const tunnel[] = { "soundg1", "soundg2" };
+    static const char *const lake_tunnel[] = { "train10", "fill5" }, *const forge[] = { "cathy43", "cathy44" };
 
     if (uncut_disc_areas())
     {
-        add_uncut_way(uncut_routes, "", "no way to the Smokestack", unit, "nightb11");      /* adda1 takes nightb11's place */
+        add_uncut_way(WAY_SMOKESTACK, "", "no way to the Smokestack", unit, "nightb11");      /* adda1 takes nightb11's place */
+        add_uncut_way(WAY_SOUND_GLYPH, "", "no way from the Pillars to the Sound Glyph", tunnel, "soundg3");
+        add_uncut_way(WAY_SUNLIGHT_GLYPH, "", "no way from the Underworld to the Sunlight Glyph", lake_tunnel, "cathy72");
+        add_uncut_way(WAY_FORCE_GLYPH, "", "no way from the Drowned Abbey to the Force Glyph", NULL, NULL);
+        add_uncut_way(WAY_SOUND_FORGE, "", "no Sound Forge", forge, "cathy42");
     }
 }
 
@@ -1391,8 +1394,8 @@ static void add_uncut_undercity(void)
 
     if (port_has_flag("-uncut") && !port_earlier_areas_on())
     {
-        add_uncut_way(uncut_undercity, "the Undercity in the Human Citadel: ", "no way to the Undercity", unit, "city11");
-        add_uncut_way(uncut_spirit_forge, "", "no Spirit Forge", NULL, NULL);
+        add_uncut_way(WAY_UNDERCITY, "the Undercity in the Human Citadel: ", "no way to the Undercity", unit, "city11");
+        add_uncut_way(WAY_SPIRIT_FORGE, "", "no Spirit Forge", NULL, NULL);
     }
 }
 

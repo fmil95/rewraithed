@@ -803,7 +803,7 @@ static int build(char *report, size_t size)
 
     added = 0;
 
-    return uncut_undercity(read_file, add_file, built, report, size);
+    return uncut_way(WAY_UNDERCITY, read_file, add_file, built, report, size);
 }
 
 /* a built room, loaded as the game loads a level */

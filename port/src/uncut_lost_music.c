@@ -15,10 +15,7 @@
 
 #include "uncut_lost_music.h"
 
-#define L_UNIT_FLAGS    0xCC    /* Level.unitFlags */
 #define L_MUSIC         0xF4    /* Level.dynamicMusicName */
-
-#define FLAG_FORGE      0x100   /* ProcessInteractiveMusic */
 
 static const struct
 {

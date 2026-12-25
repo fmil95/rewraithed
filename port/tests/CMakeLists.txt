@@ -125,6 +125,11 @@ if(TARGET rewraithed-jly14)
     game_regression(oracle_route builders/oracle_route.c "uncut_morlock_caves;${room_modules}" RETAIL)
     game_regression(morlock_caves builders/morlock_caves.c "uncut_morlock_caves;${room_modules}" RETAIL)
     game_regression(spirit_forge builders/spirit_forge.c "${room_modules}" RETAIL)
+    game_regression(sound_forge builders/sound_forge.c "uncut_spirit_forge;${room_modules}" RETAIL)
+    game_regression(stone_forge builders/stone_forge.c "uncut_stone_forge;uncut_spirit_forge;${room_modules}" RETAIL)
+    game_regression(sound_way builders/sound_way.c "${room_modules}" RETAIL)
+    game_regression(sunlight_way builders/sunlight_way.c "${room_modules}" RETAIL)
+    game_regression(force_altar builders/force_altar.c "${room_modules}" RETAIL)
     game_regression(morlock_water builders/morlock_water.c
         "uncut_morlock_water;${room_modules};EVENT;LOAD3D;PIPE3D;RESOLVE;SAVEINFO;SPLINE" RETAIL PARTIAL)
     # undercity.c includes uncut_undercity_rooms.c
@@ -146,7 +151,7 @@ if(TARGET rewraithed-jly14)
 
     # all builders with the player's own files (REWRAITHED_TEST_FILES), or skipped
     game_regression(disc disc/disc.c
-        "uncut_forges;uncut_huba16;uncut_ids;uncut_kain2;uncut_lair_retreat;uncut_lost_music;uncut_monster_clip;uncut_morlock_caves;uncut_morlock_water;uncut_oracle_route;uncut_ramp_clips;uncut_reaver_icons;uncut_routes;uncut_smokestack;uncut_spirit_cast;uncut_spirit_forge;uncut_turel_scene;uncut_turel_water;uncut_undercity;uncut_undercity_rooms;${room_modules};proto_convert;proto_disc;LOAD3D;RESOLVE;STREAM;warpgate_hooks" RETAIL
+        "uncut_force_altar;uncut_forges;uncut_huba16;uncut_ids;uncut_kain2;uncut_lair_retreat;uncut_lost_music;uncut_monster_clip;uncut_morlock_caves;uncut_morlock_water;uncut_oracle_route;uncut_ramp_clips;uncut_reaver_icons;uncut_routes;uncut_smokestack;uncut_sound_forge;uncut_sound_way;uncut_spirit_cast;uncut_spirit_forge;uncut_stone_forge;uncut_sunlight_way;uncut_turel_scene;uncut_turel_water;uncut_undercity;uncut_undercity_rooms;${room_modules};proto_convert;proto_disc;LOAD3D;RESOLVE;STREAM;warpgate_hooks" RETAIL
         WRAP lost_levels_folder)
     set_tests_properties(disc_retail PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 60)
 
@@ -182,6 +187,7 @@ if(TARGET rewraithed-jly14)
     game_regression(reaver_hits game/reaver_hits.c "uncut_reaver;uncut_spirit;uncut_force;REAVER;MONMSG;MONSTER;MONLIB;STATE;aluka" PARTIAL
         WRAP MonsterMessage MON_PlayAnim MON_AnimPlaying MON_SetUpKnockBack)
     game_regression(room_change game/room_change.c "load_hooks;GAMELOOP;STRMLOAD" WRAP SDL_GetTicks)
+    game_regression(saved_room game/saved_room.c "SAVEINFO" PARTIAL)
     game_regression(frame_flip game/frame_flip.c "GAMELOOP;MAIN;hasm_system" PARTIAL WRAP PutDispEnv DrawSync)
     game_regression(cutscene_skip game/cutscene_skip.c "cutscene_hooks")
     game_regression(debug_menu game/debug_menu.c "DEBUG" PARTIAL)

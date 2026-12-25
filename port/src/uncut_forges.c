@@ -37,6 +37,7 @@
 #include <string.h>
 
 #include "uncut_forges.h"
+#include "uncut_link.h"
 #include "uncut_script.h"
 
 #define FORGE           "aluka47"
@@ -211,253 +212,6 @@ static void rename_unit(Drm *d, const char *oldName, const char *newName, long o
     }
 }
 
-/* --- huba12: a quarter turn, (x, y) -> (-y, x), about the origin --- */
-
-static void turn(Drm *d, long off)
-{
-    int x = g16(d, off), y = g16(d, off + 2);
-
-    p16(d, off, -y);
-    p16(d, off + 2, x);
-}
-
-static void turn32(Drm *d, long off)
-{
-    long x = g32(d, off), y = g32(d, off + 4);
-
-    p32(d, off, -y);
-    p32(d, off + 4, x);
-}
-
-/* a box: min x y z at `lo`, max x y z at `hi` */
-static void turn_box(Drm *d, long lo, long hi)
-{
-    int x0 = g16(d, lo), y0 = g16(d, lo + 2), x1 = g16(d, hi), y1 = g16(d, hi + 2);
-
-    p16(d, lo, -y1);
-    p16(d, lo + 2, x0);
-    p16(d, hi, -y0);
-    p16(d, hi + 2, x1);
-}
-
-static void turn_light_list(Drm *d, long list)
-{
-    long groups, i, r;
-
-    if (list == 0)
-    {
-        return;
-    }
-
-    groups = ptr(d, list + 8);
-
-    for (i = 0; (groups != 0) && (i < g32(d, list + 4)) && !d->bad; i++)
-    {
-        for (r = 0; r < 3; r++)
-        {
-            turn(d, groups + i * 0x40 + r * 6);      /* lightMatrix: a light's direction per row */
-        }
-    }
-}
-
-static int turn_level(Drm *d, char *error, size_t errorSize)
-{
-    long t = T(d), i, k, o, n;
-
-    /* what aluka47 doesn't have isn't turned */
-    static const struct { long off; const char *what; } none[] = {
-        { 0x10, "spot lights" }, { 0x18, "point lights" }, { 0x20, "spectral spot lights" },
-        { 0x28, "spectral point lights" }, { 0x30, "background objects" }, { 0x58, "cameras" },
-        { 0x64, "vertex groups" }, { 0x84, "hot spots" }, { 0xE0, "planning markers" }, { 0xE8, "sound markers" },
-    };
-
-    for (i = 0; i < (long)(sizeof(none) / sizeof(none[0])); i++)
-    {
-        if (g32(d, none[i].off) != 0)
-        {
-            snprintf(error, errorSize, "%s on the disc has %s", FORGE, none[i].what);
-            return 0;
-        }
-    }
-
-    /* terrain vertices, morph data, normals */
-    o = ptr(d, t + T_VERTICES);
-    for (i = 0; i < g32(d, t + T_NUMVERTICES); i++)
-    {
-        turn(d, o + i * VERTEX_SIZE);
-    }
-
-    o = ptr(d, t + T_MORPHDIFF);
-    while ((o != 0) && (g16(d, o + 6) >= 0) && !d->bad)
-    {
-        turn(d, o);             /* spectral delta */
-        turn(d, o + 8);         /* material position */
-        o += 14;
-    }
-
-    /* normals: stored with x >= 0 (read as x & 0x1FFF) and the dominant
-     * axis in x's top 3 bits (0 x, 1 y, 2 z); the other half is reached by
-     * a negative index. Turned, x and y swap axes, and a normal whose x
-     * turns negative is stored the other way round, the faces (and their
-     * spectral normals) using it taking it negated */
-    n = g32(d, t + T_NUMNORMALS);
-    o = ptr(d, t + T_NORMALS);
-    {
-        unsigned char *flipped = (unsigned char *)calloc((size_t)(n > 0 ? n : 1), 1);
-        long faces = ptr(d, t + T_FACES), morph = ptr(d, t + T_MORPHNORMALS), nf = g32(d, t + T_NUMFACES);
-
-        if ((flipped == NULL) || (o == 0) || (faces == 0))
-        {
-            free(flipped);
-            snprintf(error, errorSize, "no memory");
-            return 0;
-        }
-
-        for (i = 1; i < n; i++)
-        {
-            int sx = g16(d, o + i * 6), x = sx & 0x1FFF, axis = (sx >> 13) & 7;
-            int nx = -g16(d, o + i * 6 + 2), ny = x, nz = g16(d, o + i * 6 + 4);
-
-            axis = (axis == 0) ? 1 : ((axis == 1) ? 0 : axis);
-
-            if (nx < 0)
-            {
-                nx = -nx;
-                ny = -ny;
-                nz = -nz;
-                flipped[i] = 1;
-            }
-
-            p16(d, o + i * 6, nx | (axis << 13));
-            p16(d, o + i * 6 + 2, ny);
-            p16(d, o + i * 6 + 4, nz);
-        }
-
-        for (i = 0; i < nf; i++)
-        {
-            int f = g16(d, faces + i * FACE_SIZE + 8);
-
-            if ((f != 0) && (abs(f) < n) && flipped[abs(f)])
-            {
-                p16(d, faces + i * FACE_SIZE + 8, -f);
-            }
-
-            if (morph != 0)
-            {
-                f = g16(d, morph + i * 2);
-
-                if ((f != 0) && (abs(f) < n) && flipped[abs(f)])
-                {
-                    p16(d, morph + i * 2, -f);
-                }
-            }
-        }
-
-        free(flipped);
-    }
-
-    /* intros (position, spectral position, facing) and their positional
-     * splines (aluka47 has no other kind) */
-    o = ptr(d, t + 0x0C);
-    for (i = 0; i < g32(d, t + 0x08); i++)
-    {
-        long it = o + i * INTRO_SIZE, ms, rz;
-
-        turn(d, it + 0x20);
-        turn(d, it + 0x44);
-        rz = (g16(d, it + 0x1C) + 1024) & 4095;
-        p16(d, it + 0x1C, (rz >= 2048) ? rz - 4096 : rz);
-
-        if ((ms = ptr(d, it + 0x38)) != 0)
-        {
-            long spl = ptr(d, ms), keys = (spl != 0) ? ptr(d, spl) : 0;
-
-            for (k = 0; (keys != 0) && (k < g16(d, spl + 4)); k++)
-            {
-                turn(d, keys + 0x20 * k + 2);
-                turn32(d, keys + 0x20 * k + 8);
-                turn32(d, keys + 0x20 * k + 0x14);
-            }
-        }
-    }
-
-    /* portals: triangles and box */
-    o = ptr(d, t + T_PORTALS);
-    for (i = 0; (o != 0) && (i < g32(d, o)); i++)
-    {
-        long p = o + 4 + i * PORTAL_SIZE;
-
-        for (k = 0; k < 3; k++)
-        {
-            turn(d, p + 0x2C + 8 * k);
-            turn(d, p + 0x44 + 8 * k);
-        }
-
-        turn_box(d, p + 0x18, p + 0x20);
-    }
-
-    /* VM objects (position, and the offsets of moving ones) */
-    n = g32(d, 0x08);
-    o = ptr(d, 0x0C);
-    for (i = 0; (o != 0) && (i < n); i++)
-    {
-        long vm = o + 0x3C * i, tl;
-
-        turn(d, vm + 0x10);
-
-        if ((g16(d, vm) & 0x8) && ((tl = ptr(d, vm + 0x20)) != 0))
-        {
-            for (k = 0; (k < g32(d, vm + 0x1C)) && (ptr(d, tl + 4 * k) != 0) && !d->bad; k++)
-            {
-                long tab = ptr(d, tl + 4 * k), m;
-
-                for (m = 0; (m < g32(d, tab)) && !d->bad; m++)
-                {
-                    turn(d, tab + 4 + 6 * m);
-                }
-            }
-        }
-    }
-
-    /* BSP trees: offsets, nodes (spheres and planes) and leaves (spheres
-     * and boxes); a plane (a, b, c) . p = d turns with its normal, d stays */
-    o = ptr(d, t + T_TREES);
-    for (i = 0; i < g32(d, t + T_NUMTREES); i++)
-    {
-        long tree = o + i * TREE_SIZE;
-        long root = ptr(d, tree), leaves = ptr(d, tree + 4), end = ptr(d, tree + 8);
-
-        turn(d, tree + 0x0C);
-        turn(d, tree + 0x14);
-
-        for (k = root; (k != 0) && (k < leaves) && !d->bad; k += NODE_SIZE)
-        {
-            turn(d, k);
-            turn(d, k + 8);
-            turn(d, k + 0x1C);
-        }
-
-        for (k = leaves; (k != 0) && (k < end) && !d->bad; k += LEAF_SIZE)
-        {
-            turn(d, k);
-            turn_box(d, k + 0x10, k + 0x16);
-            turn_box(d, k + 0x1C, k + 0x22);
-            turn(d, k + 0x28);
-        }
-    }
-
-    turn_light_list(d, ptr(d, 0x04));
-    turn_light_list(d, ptr(d, 0x54));
-
-    if (d->bad)
-    {
-        snprintf(error, errorSize, "%s on the disc isn't laid out as expected", FORGE);
-        return 0;
-    }
-
-    return 1;
-}
-
 /* --- huba12: the portal --- */
 
 /* huba11's doorway (its portal's box), and its floor there: the forge's
@@ -532,7 +286,7 @@ typedef struct
 /* the faces in the doorway's plane facing into the forge (not the portal's
  * trigger faces), copied the other way round with their vertices kept to
  * huba11's doorway, in a new tree of one leaf */
-static int add_wall(Drm *d, int planeY, int x0, int x1, int z0, int z1, int *facesOut)
+static int copy_wall(Drm *d, int planeY, int x0, int x1, int z0, int z1, int *facesOut)
 {
     long t = T(d), faces = ptr(d, t + T_FACES), verts = ptr(d, t + T_VERTICES), tex = ptr(d, t + T_TEXSTART);
     long morphNormals = ptr(d, t + T_MORPHNORMALS), morphColours = ptr(d, t + T_MORPHCOLOR);
@@ -1162,6 +916,7 @@ int uncut_fire_forge(UncutReadFile read, UncutAddFile add, void *ctx, char *repo
     Doorway door;
     unsigned char *taken = NULL;
     unsigned short *block = NULL, *forgeImage = NULL;
+    const char *odd;
     char name[16];
 
     memset(&forge, 0, sizeof(forge));
@@ -1255,13 +1010,11 @@ int uncut_fire_forge(UncutReadFile read, UncutAddFile add, void *ctx, char *repo
     /* huba12 */
     rename_unit(&forge, FORGE, NEW_UNIT, forgeID, newID);
 
-    if (forge.bad || !turn_level(&forge, report, reportSize))
-    {
-        if (forge.bad)
-        {
-            snprintf(report, reportSize, "%s on the disc isn't laid out as expected", FORGE);
-        }
+    odd = turn_room(&forge);
 
+    if ((odd != NULL) || forge.bad)
+    {
+        snprintf(report, reportSize, "%s on the disc %s%s", FORGE, (odd != NULL) ? "has " : "isn't laid out as expected", (odd != NULL) ? odd : "");
         goto done;
     }
 
@@ -1328,7 +1081,7 @@ int uncut_fire_forge(UncutReadFile read, UncutAddFile add, void *ctx, char *repo
         {
             int dx = door.x0 - g16(&forge, portal + 0x18), dz = door.z0 - g16(&forge, portal + 0x1C);
 
-            if (!add_wall(&forge, planeY, door.ox0 - dx, door.ox1 - dx, door.floorZ - dz, door.oz1 - dz, &wallFaces))
+            if (!copy_wall(&forge, planeY, door.ox0 - dx, door.ox1 - dx, door.floorZ - dz, door.oz1 - dz, &wallFaces))
             {
                 snprintf(report, reportSize, "%s's wall around its doorway couldn't be copied", FORGE);
                 goto done;
@@ -1472,7 +1225,6 @@ done:
 #define SUN_AS          "bonus1"      /* the unit it stands in for */
 #define SUN_HOST        "conecte1"
 #define SUN_FIRST_ID    6454        /* lost_levels.c, NEW_UNIQUE_ID: 6450-6453 are taken; its recharger and portal are 6460, 6461 (SUNLIGHT_IDS) */
-#define MORPH_SIZE      14
 
 /* the tunnel's mouth, forge6's (y, z) in the doorway's plane, to its place on
  * conecte1's doorway (moved to the forge): the bottom corners, the walls' tops

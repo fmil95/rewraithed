@@ -50,16 +50,50 @@ int fit_doorway(Drm *d, int num, int to, Drm *from, int there, const short shift
 
 /* The corners of the walls around doorway `num` go to the nearest ones of the
  * room `from`, at most `reach` away. That room is at `shift` from this one. Call
- * it before fit_doorway. 1, or 0 for no such corner. */
+ * it before fit_doorway. A second call after it moves the corners that only the new
+ * shape has. 1, or 0 for no such corner. */
 int fit_rim(Drm *d, int num, Drm *from, const short shift[3], int reach);
+
+/* The corners up to `reach` from doorway `num` do not move in the spectral realm, as at
+ * each doorway of the disc (RIM_SLACK). The next room's do not move with them. */
+#define RIM_SLACK       2       /* a corner on the edge of a doorway is this near to its box */
+void hold_rim(Drm *d, int num, int reach);
 
 /* --- terrain --- */
 
 /* room for this many more at the ends of the terrain's lists */
 void grow_terrain(Drm *d, int vertices, int faces, int trees);
 
+/* the place of corner `k` of the face at `face` */
+void face_corner(Drm *d, long face, int k, int at[3]);
+
+/* 1 if all corners of the face are in the box */
+int face_in_box(Drm *d, long face, const short low[3], const short high[3]);
+
 /* the terrain group `id`, or 0 */
 long find_tree(Drm *d, int id);
+
+/* Face `i` leaves its leaf: it is not drawn, and nobody meets it. The leaf's last
+ * face takes its place. */
+void drop_face(Drm *d, long leaf, int i);
+
+/* The faces of the first terrain group that are in the box leave it: how many */
+int drop_faces(Drm *d, const short low[3], const short high[3]);
+
+/* The corners of the drawn faces that are in the box, each one time: from the lowest
+ * row up, and a row by y. How many, or 0 for more than `most`. */
+int list_corners(Drm *d, const short low[3], const short high[3], short (*corner)[3], int most);
+
+/* An earlier build of the room, `from`, gives its walls in the box: there the faces
+ * of the first terrain group are those of `from`. `shift` is from its place to this
+ * one. `from` is changed. What both have stays as it is. The new faces have the light of
+ * the nearest old corners, and their pictures are at their places in the block of `d`.
+ * 1, or 0 for a box with nothing new. */
+int take_faces(Drm *d, Drm *from, const short low[3], const short high[3], const int shift[3]);
+
+/* The room turns by a quarter about its origin, (x, y) to (-y, x). Its objects, their
+ * paths, its light and its sounds turn too. NULL, or what it has that cannot turn. */
+const char *turn_room(Drm *d);
 
 /* the leaf of the unit's signals, or 0 for a unit that has more than one */
 long signal_leaf(Drm *d);
@@ -103,9 +137,27 @@ typedef struct
 
 #define TILE            640
 
+/* A new face with four corners, or with three when the last two are the same. They are
+ * numbers of a list, anticlockwise as seen. The first two are the lower edge of the
+ * picture, which is at (x, y) of the block. The room has it already. */
+typedef struct
+{
+    unsigned char at[4];
+    short x, y;
+} Quad;
+
+/* The quads join the first terrain group. A corner of the list that the room has already
+ * is the same corner, so it also moves with it in the spectral realm. A new one gets the
+ * light of the corner before it in the list. 1, or 0 for a picture that the room lacks. */
+#define QUAD_CORNERS    40
+int add_quads(Drm *d, const short (*corner)[3], int corners, const Quad *quad, int quads);
+
 /* The wall is a new terrain group `id`. The texture is that of the wall with a
  * corner at `like`, and the light is that of the nearest corners. 1, or 0. */
 int add_wall(Drm *d, const Wall *wall, const short like[3], int id);
+
+/* the room loads these objects and no others */
+void name_objects(Drm *d, const char *const *object, int objects);
 
 /* The room plays this music. uncut_lost_music.c gives it to an area. But the game
  * serves the first file added, so a room that a builder adds does not get it there. */
@@ -154,11 +206,30 @@ long take_place(Drm *d, Drm *disc, const char *name, const Contents *c, int afte
  * list `object`. 1, or 0. */
 int keep_place(Drm *d, Drm *disc, const char *name, long firstId, const char *const *object, int objects, int after);
 
-/* The room `d` gets the light of the room `like` in both realms. That room is a
- * later one of the same shape, at `shift` from this one. A corner that only `d`
- * has changes as the nearest one of the others does. 1, or 0 for a room of
- * another shape. */
-int take_light(Drm *d, Drm *like, const int shift[3]);
+/* The room `d` gets the light of the room `like` in the spectral realm, and with
+ * `material` in both. That room is a later one of the same shape, at `shift` from
+ * this one. A corner that only `d` has changes as the nearest one of the others does.
+ * 1, or 0 for a room of another shape. */
+int take_light(Drm *d, Drm *like, const int shift[3], int material);
+
+/* The light of corner `v`: 0 to 2 are the material realm's, of 255, 3 to 5 the spectral
+ * one's, of 31. The room has both. */
+void get_light(Drm *d, long v, int light[6]);
+void put_light(Drm *d, long v, const int light[6]);
+
+/* The corners round doorway `num` get the light of the room `from`, so no line
+ * shows where the two rooms meet. `there` is the doorway on the other side. Each
+ * corner takes the light of the nearest one there, at most `reach` away. 1, or 0
+ * for no such corner. */
+int join_light(Drm *d, int num, Drm *from, int there, int reach);
+
+/* The room has the fog of the room `from`. Two rooms that show the same faces
+ * need the same one, or a line shows where the copy ends. */
+void take_fog(Drm *d, Drm *from);
+
+/* The room is under water like the room `from`: its unit flags, its fog, and the
+ * colour behind it, also for the times of day */
+void take_water(Drm *d, Drm *from);
 
 /* The words of action 0 of the event `number` are those of the disc's room. The
  * script has no objects. 1, or 0. */
@@ -197,6 +268,11 @@ typedef struct
 /* Moves the images of the rooms with a level: 1, or 0 for one that `move`
  * does not have. With `some`, 0 for a move that has no image. */
 int move_images(const LinkRoom *room, int rooms, const ImageMove *move, int moves);
+
+/* The faces of `d` in the box get the pictures that an earlier build of the room,
+ * `from`, has on the same corners: how many faces. `picture` has the pictures,
+ * which are at their new places in the block of `d`. */
+int take_pictures(Drm *d, Drm *from, const ImageMove *picture, int pictures, const short low[3], const short high[3]);
 
 /* An image that stays at its place, which is free in the blocks of more rooms */
 typedef struct

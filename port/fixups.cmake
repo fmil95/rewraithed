@@ -1071,6 +1071,20 @@ game_fixup(Game/INSTANCE.c
     FIND    "    if (INSTANCE_FindWithID(intro->UniqueID) == 0)\n"
     REPLACE "    if ((intro < &level->introList[level->numIntros]) && (INSTANCE_FindWithID(intro->UniqueID) == 0))\n")
 
+# An object that a save has is not made again from its room's list. The game asks for
+# its UniqueID only. But -uncut moves some objects to another room, and with a save
+# from the old room nothing would make them. So the room that made it counts too.
+game_fixup(Game/SAVEINFO.c
+    FIND    "        if ((saveIntro->savedID == SAVED_ID_INSTANCE && saveIntro->introUniqueID == intro->UniqueID)\n        || (saveIntro->savedID == SAVED_ID_INSTANCE_WITH_INTRO && ((SavedIntroWithIntro *)saveIntro)->introUniqueID == intro->UniqueID))\n"
+    REPLACE "        if ((saveIntro->savedID == SAVED_ID_INSTANCE && saveIntro->introUniqueID == intro->UniqueID && saveIntro->birthUnitID == currentStreamID)\n        || (saveIntro->savedID == SAVED_ID_INSTANCE_WITH_INTRO && ((SavedIntroWithIntro *)saveIntro)->introUniqueID == intro->UniqueID && ((SavedIntroWithIntro *)saveIntro)->birthUnitID == currentStreamID))\n")
+
+# A save has the water's height in a room, also "none" and "all of it". A room that is
+# dry on the disc can be under water with -uncut. So these two count only for a room
+# that is still that way, with and without -uncut.
+game_fixup(Game/SAVEINFO.c
+    FIND    "        else\n        {\n            streamUnit->level->waterZLevel = savedLevel->waterZ;\n"
+    REPLACE "        else if ((savedLevel->waterZ == 32767) == (streamUnit->level->unitFlags & 0x1))\n        {\n            streamUnit->level->waterZLevel = savedLevel->waterZ;\n")
+
 # A room can be unloaded while its water moves (WATERMOVEZ, up to 8 seconds).
 # The game keeps it in the list of moving water, writes to the freed room and
 # crashes. So the water ends its move when the room's timers go. The game saves

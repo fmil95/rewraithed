@@ -50,7 +50,7 @@ static const char *const open_rooms[] =
 {
     "aluka1", "aluka44", "cathy6", "city19", "cityout2", "clfpil1", "clfsubb1", "clfsubb2", "clfsubb3", "fill2",
     "filtuna1", "filtunb1", "gastuna1", "huba1", "huba2", "huba3", "huba19", "huba20", "hubb2", "nightb1",
-    "nightb4", "nightb8", "out6", "out7", "stone8", "stone9", "suntnl1", "tompil2", "tompil4", "train6",
+    "nightb4", "nightb8", "out6", "out7", "soundg2", "stone8", "stone9", "suntnl1", "tompil2", "tompil4", "train6",
 };
 
 static int enabled(void)

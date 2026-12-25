@@ -38,9 +38,7 @@
 #define ARCH            23      /* undrct25's doorway 22 leads to it */
 #define PIPE_DOORWAY    90      /* undrct1's, in the pipe. city16's doorway 2 leads to it */
 #define PIPE_EVENT      90      /* no room has an event with this number */
-#define L_FOG           0x44    /* Level.fogFar: far and near of the two realms and of the water */
 #define L_OBJECTS       0x8C    /* Level.objectNameList */
-#define L_HOLD_FOG      0xA4    /* Level.holdFogFar, and near */
 
 /* --- the scenes --- */
 
@@ -275,18 +273,6 @@ static long vertex_at(Drm *d, long v)
     return ptr(d, T(d) + T_VERTICES) + v * VERTEX_SIZE;
 }
 
-static int face_in_box(Drm *d, long face, const short low[3], const short high[3])
-{
-    int k, in = 1;
-
-    for (k = 0; k < 3; k++)
-    {
-        in = in && in_box(d, vertex_at(d, g16(d, face + k * 2) & 0xFFFF), low, high);
-    }
-
-    return in;
-}
-
 /* the arch's vertices, each with the light of the wall's nearest one: the number of the first */
 static long add_arch(Drm *d)
 {
@@ -337,7 +323,6 @@ static long add_arch(Drm *d)
 static int open_wall(Drm *d)
 {
     long first = add_arch(d), trees = ptr(d, T(d) + T_TREES), leaf = ptr(d, trees + 4), end = ptr(d, trees + 8);
-    long morph = ptr(d, T(d) + T_MORPHNORMALS), faces = ptr(d, T(d) + T_FACES);
     int placed[CORNERS] = { 0 }, made = 0, i, c, k;
 
     for (; (leaf < end) && !d->bad; leaf += LEAF_SIZE)
@@ -353,12 +338,7 @@ static int open_wall(Drm *d)
 
         for (i = 0; (i < g16(d, leaf + 0xC)) && !d->bad; i++)
         {
-            long face = list + i * FACE_SIZE, last = list + (g16(d, leaf + 0xC) - 1) * FACE_SIZE;
-
-            if (last + FACE_SIZE > d->size)
-            {
-                return 0;
-            }
+            long face = list + i * FACE_SIZE;
 
             if (!face_in_box(d, face, wall[0], wall[1]))
             {
@@ -389,15 +369,7 @@ static int open_wall(Drm *d)
             }
             else
             {
-                memcpy(d->body + face, d->body + last, FACE_SIZE);
-
-                if (morph != 0)
-                {
-                    p16(d, morph + (face - faces) / FACE_SIZE * 2, g16(d, morph + (last - faces) / FACE_SIZE * 2));
-                }
-
-                p16(d, leaf + 0xC, g16(d, leaf + 0xC) - 1);
-                i--;
+                drop_face(d, leaf, i--);
             }
         }
     }
@@ -595,8 +567,7 @@ static const char *change_rooms(Drm *level, LinkRoom *room, Bank *sounds)
 
     /* The stretch behind the mouth is in undrct1. With another fog in city16, a
      * line shows where the stretch ends. city12 has the cistern's fog already. */
-    memcpy(level[CITY16].body + L_FOG, level[UNDRCT1].body + L_FOG, 12);
-    memcpy(level[CITY16].body + L_HOLD_FOG, level[UNDRCT1].body + L_HOLD_FOG, 4);
+    take_fog(&level[CITY16], &level[UNDRCT1]);
 
     /* after the pipe's light, which the copies take over */
     if (!copy_part(&level[CITY11], 2, &level[CITY12], 1, pipe_corner, to_cistern) ||

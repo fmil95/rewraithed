@@ -28,6 +28,7 @@ enum { CITY4, CITY3, DISC, PROTOTYPE, FIRE_FORGE, FILES };
 #define FIRST_ID        6637    /* UniqueIDs (lost_levels.c, NEW_UNIQUE_ID): the Lost Levels' six objects, then the recharger */
 #define OWN_OBJECTS     6
 #define DOORWAY         9
+#define ABILITY         16      /* the Spirit Reaver's */
 #define FORGE_VOICE     395     /* as in the Water Forge (lost_levels.c). Only the first forge speaks (port_uncut_forge_voice) */
 #define SCENE_TIME      330     /* the last wait, for the voice: with the others the 381 frames of the Water Forge */
 #define UPGRADE         2       /* the event of the upgrade's scene. The disc has it as event 1 */
@@ -107,27 +108,25 @@ static int place_scene(Drm *d, Drm *prototype)
     return !d->bad;
 }
 
-/* The scene (event -1) says the forges' line and gives the reaver. The event that
- * starts it (1) gave the reaver before the scene. Now it asks for the Soul Reaver
- * and the material realm. */
-static int fit_scene(Drm *d)
+int fit_forge_scene(Drm *d, int ability)
 {
     static const short wipe[] = { GAME, ATTR(ATTR_SCREENWIPE) }, look[] = { TIMER(50) }, voice[] = { VOICE(FORGE_VOICE), TIMER(50) };
     static const short strikes[] = { PLAYER, ATTR(ATTR_ANIMATE), ATTR(ATTR_START) }, wait[] = { TIMER(150) }, end[] = { ENDIF };
-    static const short give[] = { PLAYER, ATTR(ATTR_ENABLEABILITY), NUM(16), SET };
-    static const short longer[] = { PLAYER, ATTR(ATTR_ENABLEABILITY), NUM(16), SET, TIMER(SCENE_TIME) };
+    const short give[] = { PLAYER, ATTR(ATTR_ENABLEABILITY), NUM((short)ability), SET };
+    const short longer[] = { PLAYER, ATTR(ATTR_ENABLEABILITY), NUM((short)ability), SET, TIMER(SCENE_TIME) };
     static const short with_reaver[] = { PLAYER, ATTR(ATTR_ABILITY), NUM(3), AND, PLAYER, ATTR(ATTR_MATERIAL), NUM(1), AND, ENDIF };
-    static const Edit scene[] =
+    const Edit scene[] =
     {
         { wipe, COUNT(wipe), NULL, 0, KEEP }, { look, COUNT(look), NULL, 0, voice, COUNT(voice) },
         { strikes, COUNT(strikes), NULL, 0, KEEP }, { wait, COUNT(wait), NULL, 0, longer, COUNT(longer) }
     };
-    static const Edit action[] = { { give, COUNT(give), NULL, 0, NULL, 0 } }, condition[] = { { end, COUNT(end), NULL, 0, with_reaver, COUNT(with_reaver) } };
+    const Edit action[] = { { give, COUNT(give), NULL, 0, NULL, 0 } };
+    static const Edit condition[] = { { end, COUNT(end), NULL, 0, with_reaver, COUNT(with_reaver) } };
     long plays = find_event(d, -1), start = find_event(d, 1);
 
     return (plays != 0) && (start != 0) && (d->body[plays + 4] == 1) && (d->body[start + 4] == 1) &&
-        edit_script(d, plays, E_ACTIONS, scene, COUNT(scene)) && edit_script(d, start, E_ACTIONS, action, COUNT(action)) &&
-        edit_script(d, start, E_CONDITIONS, condition, COUNT(condition));
+        edit_script(d, plays, E_ACTIONS, 0, scene, COUNT(scene)) && edit_script(d, start, E_ACTIONS, 0, action, COUNT(action)) &&
+        edit_script(d, start, E_CONDITIONS, 0, condition, COUNT(condition));
 }
 
 /* the disc's scene of the first energy upgrade */
@@ -205,7 +204,7 @@ static const char *change_rooms(Drm *level, LinkRoom *room, Bank *sounds)
         return "the contents of city4 are not as expected";
     }
 
-    if (!fit_scene(d) || !add_upgrade_scene(d, &level[DISC]))
+    if (!fit_forge_scene(d, ABILITY) || !add_upgrade_scene(d, &level[DISC]))
     {
         return "the scenes of city4 are not as expected";
     }

@@ -1,6 +1,6 @@
 /*
- * -uncut: the ways to the Oracle's Cave, the Smokestack and the Undercity, and
- * the Spirit Forge, as in the prototypes (uncut_routes.c).
+ * -uncut: the ways between rooms as in the prototypes (uncut_routes.c). They lead to
+ * the Oracle's Cave, the Smokestack, the Undercity, three glyphs and three forges.
  */
 #ifndef REWRAITHED_UNCUT_ROUTES_H
 #define REWRAITHED_UNCUT_ROUTES_H
@@ -14,13 +14,21 @@
  * LOST, or NULL for the disc and then the Lost Levels. */
 typedef unsigned char *(*RouteRead)(void *ctx, const char *build, const char *path, long *size);
 
-/* The ways to the Oracle's Cave and to the Smokestack, the way through the
- * Undercity, and the Spirit Forge. Each changes its rooms and gives them to `add`,
- * or none of them when a file is missing or not as expected. Returns 1, or 0.
- * `report` tells what was made or why not. */
-int uncut_routes(RouteRead read, UncutAddFile add, void *ctx, char *report, size_t reportSize);
-int uncut_undercity(RouteRead read, UncutAddFile add, void *ctx, char *report, size_t reportSize);
-int uncut_spirit_forge(RouteRead read, UncutAddFile add, void *ctx, char *report, size_t reportSize);
+typedef enum
+{
+    WAY_SMOKESTACK,             /* with the Oracle's Cave and the Stone Forge */
+    WAY_UNDERCITY,
+    WAY_SPIRIT_FORGE,
+    WAY_SOUND_GLYPH,
+    WAY_SUNLIGHT_GLYPH,
+    WAY_FORCE_GLYPH,
+    WAY_SOUND_FORGE,
+    UNCUT_WAYS
+} UncutWay;
+
+/* The rooms of the way change and go to `add`, or none of them when a file is missing
+ * or not as expected. Returns 1, or 0. `report` tells what was made or why not. */
+int uncut_way(UncutWay way, RouteRead read, UncutAddFile add, void *ctx, char *report, size_t reportSize);
 
 /* --- the parts of a way, for uncut_routes.c --- */
 
@@ -62,6 +70,10 @@ extern const Route oracle_route;        /* uncut_oracle_route.c */
 extern const Route smokestack_route;    /* uncut_smokestack.c */
 extern const Route undercity_route;     /* uncut_undercity.c */
 extern const Route spirit_forge_route;  /* uncut_spirit_forge.c */
+extern const Route sound_way_route;     /* uncut_sound_way.c */
+extern const Route sunlight_way_route;  /* uncut_sunlight_way.c */
+extern const Route force_altar_route;   /* uncut_force_altar.c */
+extern const Route sound_forge_route;   /* uncut_sound_forge.c */
 
 /* The files of the Undercity: a place in its list, and a bit of ImageMove.rooms */
 enum
@@ -89,5 +101,14 @@ int morlock_caves(Drm *mrlock1, Drm *mrlock7, Drm *mrlock8, Drm *city20, Drm *di
  * of the two rooms that show it. 1, or 0. */
 #define WATER_ROOMS     3
 int morlock_water(Drm *d, unsigned char *const image[WATER_ROOMS], Bank *sounds, Drm *crank, const Bank *crankSounds);
+
+/* The Stone Forge's altar in nightb10 (uncut_stone_forge.c). `altar` and `back` are
+ * two copies of February 16's nightb7. Their pictures are at their new places. 1, or 0. */
+int stone_forge(Drm *d, Drm *altar, Drm *back);
+
+/* A forge's scene (event -1) says the forges' line and gives the reaver `ability`. The
+ * event that starts it (1) gave the reaver before the scene. Now it asks for the Soul
+ * Reaver and the material realm (uncut_spirit_forge.c). 1, or 0. */
+int fit_forge_scene(Drm *d, int ability);
 
 #endif

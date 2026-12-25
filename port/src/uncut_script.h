@@ -156,9 +156,9 @@ typedef struct
  * statement that is not there. `w` has room for all of the new words. */
 int edit_words(short *w, int n, const Edit *edit, int edits);
 
-/* The same for the first script in the event's list at `field` (E_CONDITIONS or
+/* The same for a script of the event, in the list at `field` (E_CONDITIONS or
  * E_ACTIONS): 1, or 0. */
-int edit_script(Drm *d, long ev, long field, const Edit *edit, int edits);
+int edit_script(Drm *d, long ev, long field, int action, const Edit *edit, int edits);
 
 /* An action of the disc room's event `number` joins the event with its
  * condition. The objects are as in disc_words, and `edit` has the changes of the
@@ -223,6 +223,20 @@ int copy_intro(Drm *d, long it, Drm *s, long intro, const Turn *turn);
 /* A copy at `it` of the object `name`, `num` of the room `s`, as copy_intro has it.
  * `at` is its new place. It starts with 0 for the old one. */
 int copy_object(Drm *d, long it, Drm *s, const char *name, int num, const short at[3]);
+
+/* an object of another room that joins this one */
+typedef struct
+{
+    const char *name;
+    short num;
+    short newNum;               /* 0: as before */
+    long id;                    /* its new UniqueID. 0: as before */
+    short at[3];                /* its place. It starts with 0 for the old one */
+} ObjectCopy;
+
+/* The objects join the room, in this order: 1, or 0 for one that copy_intro refuses.
+ * `shift` is from an old place to the one here. NULL: the places are the same. */
+int copy_objects(Drm *d, Drm *from, const ObjectCopy *object, int objects, const int shift[3]);
 
 /* a place that monsters go to: they know it by `id`, in their intros' data */
 void add_plan_marker(Drm *d, const short at[3], int id);

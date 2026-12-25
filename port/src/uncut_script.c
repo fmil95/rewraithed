@@ -568,10 +568,10 @@ int edit_words(short *w, int n, const Edit *edit, int edits)
     return n;
 }
 
-int edit_script(Drm *d, long ev, long field, const Edit *edit, int edits)
+int edit_script(Drm *d, long ev, long field, int action, const Edit *edit, int edits)
 {
     int n = 0, more = 0, i;
-    short *w = script_words(d, ptr(d, ptr(d, ev + field)), &n), *longer;
+    short *w = script_words(d, ptr(d, ptr(d, ev + field) + action * 4), &n), *longer;
 
     for (i = 0; i < edits; i++)
     {
@@ -583,7 +583,7 @@ int edit_script(Drm *d, long ev, long field, const Edit *edit, int edits)
 
     if (n > 0)
     {
-        set_script(d, ev, field, 0, longer, n);
+        set_script(d, ev, field, action, longer, n);
     }
 
     free((longer != NULL) ? longer : w);
@@ -799,8 +799,6 @@ static long copy_data(Drm *d, Drm *s, long from)
     return copy_in(d, s, from, end + 4 - from);
 }
 
-#define ROT_KEY_SIZE    10      /* SplineRotKey */
-
 int copy_intro(Drm *d, long it, Drm *s, long intro, const Turn *turn)
 {
     long data = ptr(s, intro + 0x30), multi = ptr(s, intro + 0x38), spline = (multi != 0) ? ptr(s, multi) : 0, at[3], keys;
@@ -863,7 +861,8 @@ int copy_intro(Drm *d, long it, Drm *s, long intro, const Turn *turn)
     return !d->bad && !s->bad;
 }
 
-int copy_object(Drm *d, long it, Drm *s, const char *name, int num, const short at[3])
+/* `shift` is for an object that keeps its old place, or NULL */
+static int copy_shifted(Drm *d, long it, Drm *s, const char *name, int num, const short at[3], const int shift[3])
 {
     long intro = find_intro(s, name, num);
     Turn turn = { { 0, 0, 0 }, { 0, 0, 0 }, 0, 0 };
@@ -872,10 +871,38 @@ int copy_object(Drm *d, long it, Drm *s, const char *name, int num, const short 
     for (k = 0; k < 3; k++)
     {
         turn.from[k] = g16(s, intro + 0x20 + k * 2);
-        turn.to[k] = (at[0] != 0) ? at[k] : turn.from[k];
+        turn.to[k] = (at[0] != 0) ? at[k] : turn.from[k] + ((shift != NULL) ? shift[k] : 0);
     }
 
     return (intro != 0) && copy_intro(d, it, s, intro, &turn);
+}
+
+int copy_object(Drm *d, long it, Drm *s, const char *name, int num, const short at[3])
+{
+    return copy_shifted(d, it, s, name, num, at, NULL);
+}
+
+int copy_objects(Drm *d, Drm *from, const ObjectCopy *object, int objects, const int shift[3])
+{
+    long it = g32(d, T(d) + 0x08) * INTRO_SIZE;
+    int i;
+
+    it += grow_intros(d, objects);
+
+    for (i = 0; i < objects; i++, it += INTRO_SIZE)
+    {
+        const ObjectCopy *o = &object[i];
+
+        if (!copy_shifted(d, it, from, o->name, o->num, o->at, shift))
+        {
+            return 0;
+        }
+
+        p32(d, it + 0x10, (o->newNum != 0) ? o->newNum : o->num);
+        p32(d, it + 0x14, (o->id != 0) ? o->id : g32(d, it + 0x14));
+    }
+
+    return !d->bad;
 }
 
 void add_plan_marker(Drm *d, const short at[3], int id)

@@ -9,6 +9,7 @@
  *  - nightb11's two monsters are in adda1. nightb5 shuts its gate behind
  *    Raziel and opens it when they are dead (event 4).
  *  - nightb11's health upgrade is on adda2's altar, with its scene.
+ *  - The Stone Forge is in nightb10, beside nightb5 (uncut_stone_forge.c).
  *  - The textures that each room shows of the others (uncut_link.c).
  *
  * Called from uncut_routes.c.
@@ -16,7 +17,7 @@
 #include "uncut_routes.h"
 #include "uncut_script.h"
 
-enum { NIGHTB5, ADDA1, ADDA2, ORACLE2, ORACLE3, ORACLE23, NIGHTB4, NIGHTB10, NIGHTB11, FILES };
+enum { NIGHTB5, ADDA1, ADDA2, ORACLE2, ORACLE3, ORACLE23, NIGHTB4, NIGHTB10, NIGHTB11, ALTAR_FRONT, ALTAR_BACK, FILES };
 
 #define START_ID        6529    /* UniqueID (lost_levels.c, NEW_UNIQUE_ID) */
 
@@ -167,6 +168,7 @@ static int move_upgrade(Drm *d, Drm *from)
 #define O23             (1 << ORACLE23)
 #define N4              (1 << NIGHTB4)
 #define N10             (1 << NIGHTB10)
+#define FORGE           ((1 << ALTAR_FRONT) | (1 << ALTAR_BACK))
 
 /* The images that show through the doorways of the way. adda1's block has room
  * for all of them. In those of nightb5 and oracle2, what shows in less than one
@@ -312,7 +314,15 @@ static const ImageMove moves[] =
     { 464, 0, 64, 64, 0, 80, 66, 176, 130, 144, 1, A1 | O2 | O3 | O23, O2, 63 },
     { 464, 64, 64, 64, 0, 80, 65, 112, 65, 144, 2, A1 | O2 | O3 | O23, O2, 63 },
     { 464, 128, 64, 64, 0, 80, 223, 160, 4, 144, 3, A1 | O2 | O3 | O23, O2, 63 },
-    { 464, 192, 64, 64, 0, 80, 222, 64, 4, 160, 2, A1 | O2 | O3 | O23, O2, 63 }
+    { 464, 192, 64, 64, 0, 80, 222, 64, 4, 160, 2, A1 | O2 | O3 | O23, O2, 63 },
+    { 368, 192, 16, 64, 0, 192, 236, 160, 64, 160, 4, N5 | N10, FORGE },
+    { 64, 64, 64, 64, 0, 192, 228, 464, 64, 432, 192, 0, FORGE },
+    { 320, 0, 64, 64, 0, 192, 237, 464, 64, 432, 192, 0, FORGE },
+    { 64, 0, 64, 64, 0, 192, 229, 464, 64, 432, 192, 0, FORGE },
+    { 80, 64, 64, 64, 0, 192, 227, 464, 64, 432, 192, 0, FORGE },
+    { 400, 0, 64, 64, 0, 192, 233, 128, 0, 432, 232, 0, FORGE },
+    { 64, 128, 64, 64, 0, 192, 226, 128, 0, 432, 232, 0, FORGE },
+    { 32, 204, 64, 16, 0, 192, 239, 464, 88, 432, 192, 0, FORGE }
 };
 
 /* --- all of it --- */
@@ -321,8 +331,15 @@ static const char *change_rooms(Drm *level, LinkRoom *room, Bank *sounds)
 {
     Drm *d = &level[ADDA1];
     long start;
+    int i;
 
     (void)sounds;
+
+    for (i = ALTAR_FRONT; i <= ALTAR_BACK; i++)     /* their pictures move */
+    {
+        room[i].level = &level[i];
+        room[i].some = 1;
+    }
 
     if (!fit_rim(&level[ORACLE2], 53, d, adda1_shift, 260) ||
         !fit_doorway(d, 51, 51, &level[NIGHTB5], 99, nightb5_shift) || !fit_doorway(&level[ORACLE2], 53, 53, d, 52, adda1_shift) ||
@@ -354,6 +371,11 @@ static const char *change_rooms(Drm *level, LinkRoom *room, Bank *sounds)
         return "the textures of nightb5, nightb10, adda1 or oracle2 are not as expected";
     }
 
+    if (!stone_forge(&level[NIGHTB10], &level[ALTAR_FRONT], &level[ALTAR_BACK]))
+    {
+        return "the Stone Forge of nightb7 is not as expected";
+    }
+
     return NULL;
 }
 
@@ -368,7 +390,9 @@ const Route oracle_route =
         { "oracle23", NULL, NULL, NEW_BLOCK },
         { "nightb4", NULL, NULL, NEW_BLOCK },
         { "nightb10", NULL, NULL, NEW_LEVEL | NEW_BLOCK },
-        { "nightb11", NULL, NULL, READ_LEVEL }
+        { "nightb11", NULL, NULL, READ_LEVEL },
+        { "nightb7", NULL, FEBRUARY_16, READ_LEVEL },
+        { "nightb7", NULL, FEBRUARY_16, READ_LEVEL }
     },
     FILES, change_rooms
 };

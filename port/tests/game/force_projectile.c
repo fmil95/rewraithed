@@ -194,6 +194,16 @@ static long read_group(long attribute)
     return EVENT_GetTGroupValue(&object);
 }
 
+/* what the script reads of the enemy, which can be an obelisk as well */
+static long read_object(long attribute)
+{
+    StackType object = {.data.instanceObject.instance = &enemy};
+
+    CHECK(EVENT_TransformInstanceAttribute(NULL, &object, attribute, NULL) == 1);
+
+    return object.data.Number.currentNumber;
+}
+
 static void test_hit(int rules)
 {
     static const struct { int power, push, frames, throwSpeed; } expected[RULES] = {{4096, 200, 4, 100}, {4096, 200, 4, 100}, {0, 200, 4, 0}, {4096, 600, 6, 300}};
@@ -206,8 +216,9 @@ static void test_hit(int rules)
     CHECK((got.push == expected[rules].push) && (got.frames == expected[rules].frames));
     CHECK(got.throwSpeed == expected[rules].throwSpeed);
 
-    /* each of them opens what .FORCED opens */
-    CHECK(enemy.flags < 0);
+    /* each of them opens what .FORCED opens, one time */
+    CHECK(read_object(ATTR_FORCED) == 1);
+    CHECK((read_object(ATTR_FORCED) == 0) && (enemy.flags == 0));
 }
 
 /* The retail game's own amplified projectile has no data: it marks the enemy

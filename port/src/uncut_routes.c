@@ -1,15 +1,21 @@
 /*
- * -uncut: ways between rooms as in the prototypes, in three groups:
+ * -uncut: ways between rooms as in the prototypes, in seven groups:
  *
  *  - The snow canyon leads to the Smokestack (uncut_smokestack.c), with two
  *    caves beside it (uncut_morlock_caves.c). The Oracle's Cave opens from
- *    Dumah's area (uncut_oracle_route.c). In the retail game the canyon leads
- *    to the Oracle's Cave, and nothing leads to the Smokestack. The first way
- *    takes the canyon's doorway from the Oracle's Cave, so the two come
- *    together or not at all.
+ *    Dumah's area (uncut_oracle_route.c), which also has the Stone Forge
+ *    (uncut_stone_forge.c). In the retail game the canyon leads to the
+ *    Oracle's Cave, and nothing leads to the Smokestack. The first way takes
+ *    the canyon's doorway from the Oracle's Cave, so the two come together or
+ *    not at all.
  *  - The Human Citadel leads to the Undercity (uncut_undercity.c). In the
  *    retail game nothing does.
  *  - The Spirit Forge is in the Human Citadel (uncut_spirit_forge.c).
+ *  - The tomb at the Pillars leads to the Sound Glyph (uncut_sound_way.c).
+ *  - The bars in the road from the Underworld lead to the Sunlight Glyph
+ *    (uncut_sunlight_way.c).
+ *  - A pipe in the Drowned Abbey leads to the Force Glyph (uncut_force_altar.c).
+ *  - The web tower in the Cathedral leads to the Sound Forge (uncut_sound_forge.c).
  *
  * This file reads the rooms of a group and lets its ways change them in memory.
  * It serves them when nothing is wrong. A fault in one group leaves the others.
@@ -141,10 +147,26 @@ static int load_file(const RouteFile *file, RouteRead read, void *ctx, Drm *leve
     return ok;
 }
 
-/* `routes` ways that come together, or none of them. `made` is the report for all of them. */
-static int serve_routes(const Route *const *route, int routes, const char *made, RouteRead read, UncutAddFile add, void *ctx,
-                        char *report, size_t reportSize)
+/* A group's ways come together or not at all */
+static const struct
 {
+    const Route *route[2];
+    const char *made;           /* the report for all of them */
+} group[UNCUT_WAYS] =
+{
+    [WAY_SMOKESTACK] = { { &oracle_route, &smokestack_route }, "the canyon leads to the Smokestack, and Dumah's area to the Oracle's Cave" },
+    [WAY_UNDERCITY] = { { &undercity_route }, "through the cistern and the pipe, and out by April's city9" },
+    [WAY_SPIRIT_FORGE] = { { &spirit_forge_route }, "city4 is the Spirit Forge" },
+    [WAY_SOUND_GLYPH] = { { &sound_way_route }, "the tomb at the Pillars leads to the Sound Glyph" },
+    [WAY_SUNLIGHT_GLYPH] = { { &sunlight_way_route }, "the bars in train9 lead to the Sunlight Glyph" },
+    [WAY_FORCE_GLYPH] = { { &force_altar_route }, "the pipe behind aluka7 leads to the Force Glyph" },
+    [WAY_SOUND_FORGE] = { { &sound_forge_route }, "the tower cathy42 leads to the Sound Forge" }
+};
+
+int uncut_way(UncutWay way, RouteRead read, UncutAddFile add, void *ctx, char *report, size_t reportSize)
+{
+    const Route *const *route = group[way].route;
+    int routes = (route[1] != NULL) ? 2 : 1;
     RouteLoad *load = (RouteLoad *)calloc((size_t)routes, sizeof(*load));
     const char *why = (load == NULL) ? "no memory" : NULL, *name = "";
     char path[64];
@@ -216,29 +238,7 @@ static int serve_routes(const Route *const *route, int routes, const char *made,
 
     free(load);
     snprintf(report, reportSize, "%s%s", (why == NULL) ? "" : name,
-        (why == NULL) ? made : why);
+        (why == NULL) ? group[way].made : why);
 
     return why == NULL;
-}
-
-int uncut_routes(RouteRead read, UncutAddFile add, void *ctx, char *report, size_t reportSize)
-{
-    static const Route *const route[] = { &oracle_route, &smokestack_route };
-
-    return serve_routes(route, 2, "the canyon leads to the Smokestack, and Dumah's area to the Oracle's Cave", read, add, ctx,
-                        report, reportSize);
-}
-
-int uncut_undercity(RouteRead read, UncutAddFile add, void *ctx, char *report, size_t reportSize)
-{
-    static const Route *const route[] = { &undercity_route };
-
-    return serve_routes(route, 1, "through the cistern and the pipe, and out by April's city9", read, add, ctx, report, reportSize);
-}
-
-int uncut_spirit_forge(RouteRead read, UncutAddFile add, void *ctx, char *report, size_t reportSize)
-{
-    static const Route *const route[] = { &spirit_forge_route };
-
-    return serve_routes(route, 1, "city4 is the Spirit Forge", read, add, ctx, report, reportSize);
 }

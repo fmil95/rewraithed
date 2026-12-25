@@ -163,7 +163,7 @@ static void test_scenes(void)
     int n, i, voice, gift, wait = 0;
 
     scenario = "the scene speaks, then gives the reaver";
-    CHECK(fit_scene(d));
+    CHECK(fit_forge_scene(d, ABILITY));
     n = words_of(d, -1, E_ACTIONS, 0, w, COUNT(w));
     {
         static const short says[] = { GAME, ATTR(ATTR_VOICEPLAY), NUM(395), SET }, gives[] = { PLAYER, ATTR(ATTR_ENABLEABILITY), NUM(16), SET };
@@ -221,18 +221,18 @@ static void test_refusals(void)
     {
         scenario = scene[i].name;
         make_rooms(scene[i].without);
-        CHECK(!fit_scene(&level[CITY4]));
+        CHECK(!fit_forge_scene(&level[CITY4], ABILITY));
     }
 
     scenario = "an event with an empty script";
     make_rooms(0);
     p16(&level[CITY4], ptr(&level[CITY4], ptr(&level[CITY4], find_event(&level[CITY4], 1) + E_ACTIONS)), 0);
-    CHECK(!fit_scene(&level[CITY4]));
+    CHECK(!fit_forge_scene(&level[CITY4], ABILITY));
 
     scenario = "a room without its events";
     make_rooms(0);
     cut_pointer(&level[CITY4], L_EVENTS);
-    CHECK(!fit_scene(&level[CITY4]));
+    CHECK(!fit_forge_scene(&level[CITY4], ABILITY));
 
     scenario = "the disc's room lacks an enemy";
     make_rooms(0);

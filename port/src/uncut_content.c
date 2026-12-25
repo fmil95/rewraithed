@@ -13,8 +13,8 @@
  * as they do for the Fire Reaver in the release. The page marks the element that he
  * holds, so he can pick a lost one again.
  *
- * The Water Forge, the Sunlight Forge and the Spirit Forge (`forges`) give Raziel
- * the ability of their reaver. When the forge's scene is over, that reaver is
+ * The Water, Sunlight, Spirit, Stone and Sound Forges (`forges`) give Raziel the
+ * ability of their reaver. When the forge's scene is over, that reaver is
  * picked for him as on the page. So it is when a game where he has it starts.
  */
 #include "common.h"
@@ -197,7 +197,9 @@ static const struct
     { 7008, 409, 6, NULL },                 /* the Fire Forge: huba12, uncut_forges.c */
     { 21429, 395, 4, "Water" },             /* aluka47, lost_levels.c */
     { 18356, 395, 3, "Sunlight" },          /* forge6, uncut_forges.c */
-    { 3408, 395, 7, "Spirit" }              /* city4, uncut_spirit_forge.c */
+    { 3408, 395, 7, "Spirit" },             /* city4, uncut_spirit_forge.c */
+    { -27782, 395, 5, "Stone" },            /* nightb10, uncut_stone_forge.c */
+    { -4755, 395, 8, "Sound" }              /* cathy44, uncut_sound_forge.c */
 };
 
 #define FORGES          ((int)(sizeof(forges) / sizeof(forges[0])))
