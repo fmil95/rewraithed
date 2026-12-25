@@ -293,6 +293,13 @@ int port_settings_load(PortSettings *s, const char *path)
         {
             int builtIn = 0;
 
+            /* a mod until it was an option of its own ([Game]) */
+            if (_stricmp(key, "SR2Intro") == 0)
+            {
+                s->sr2Intro = s->sr2Intro || yes(value);
+                continue;
+            }
+
             for (i = 0; i < MOD_COUNT; i++)
             {
                 if (_stricmp(key, port_mods[i].key) == 0)
@@ -384,7 +391,7 @@ int port_settings_load(PortSettings *s, const char *path)
         else if (_stricmp(key, "RAUser") == 0)          snprintf(s->raUser, sizeof(s->raUser), "%s", value);
         else if (_stricmp(key, "RAToken") == 0)         snprintf(s->raToken, sizeof(s->raToken), "%s", value);
         else if (_stricmp(key, "DreamcastModels") == 0) s->dcModels = yes(value);
-        else if (_stricmp(key, "ProtoAssets") == 0)     s->protoAssets = yes(value);
+        else if (_stricmp(key, "SR2Intro") == 0)        s->sr2Intro = yes(value);
         else if (_stricmp(key, "GameMovies") == 0)
         {
             s->gameMovies = (_stricmp(value, "DC") == 0) ? MOVIES_DC : ((_stricmp(value, "PC") == 0) ? MOVIES_PC : MOVIES_PSX);
@@ -462,7 +469,7 @@ int port_settings_save(const PortSettings *s, const char *path)
     fprintf(f, "RAUser=%s\n", s->raUser);
     fprintf(f, "RAToken=%s\n", s->raToken);
     fprintf(f, "DreamcastModels=%s\n", s->dcModels ? "Yes" : "No");
-    fprintf(f, "ProtoAssets=%s\n", s->protoAssets ? "Yes" : "No");
+    fprintf(f, "SR2Intro=%s\n", s->sr2Intro ? "Yes" : "No");
     fprintf(f, "GameMovies=%s\n", (s->gameMovies == MOVIES_DC) ? "DC" : ((s->gameMovies == MOVIES_PC) ? "PC" : "PSX"));
     fprintf(f, "Parameters=%s\n", s->parameters);
 

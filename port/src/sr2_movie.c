@@ -1,5 +1,5 @@
 /*
- * "Use SR2 Movie for the Intro" (Mods): the intro movie of a new game
+ * "Use SR2 Intro" (SR2Intro in rewraithed.ini): the intro movie of a new game
  * (KAININT.STR) from Soul Reaver 2's extras on PlayStation 2,
  * \PSS\SR1INTRO.PSS (port/shared/sr2_disc.c finds it, on the disc's image or
  * on its own).
@@ -297,7 +297,7 @@ int port_sr2_movie_play(const char *strfile, unsigned short mask)
     const unsigned char *held = NULL;   /* video data the decoder didn't take yet */
     size_t heldSize = 0;
 
-    if (!port_settings.mods[MOD_SR2_INTRO] || !is_intro(strfile))
+    if (!port_settings.sr2Intro || !is_intro(strfile))
     {
         return 0;
     }

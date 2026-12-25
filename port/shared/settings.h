@@ -82,9 +82,9 @@ typedef struct
     char raToken[64];
     int dcModels;           /* Raziel's and Kain's Dreamcast models, from the
                                Dreamcast disc in the "dreamcast" folder */
-    int protoAssets;        /* assets from the April 1999 prototype's disc
-                               in the "proto" folder (the Spirit Glyph icon) */
-    int mods[MOD_COUNT];    /* each mod on or off ([Mods], mod_list.h) */
+    int sr2Intro;           /* a new game's intro movie from Soul Reaver 2's
+                               disc in the "sr2" folder (sr2_movie.c) */
+    int mods[MOD_COUNT + 1];    /* each mod on or off ([Mods], mod_list.h) */
     char folderMods[MAX_FOLDER_MODS][FOLDER_MOD_NAME];  /* the mod folders turned
                                on ([Mods], mod_folders.h), by folder name */
     int folderModCount;

@@ -17,6 +17,7 @@
 #include "dc_disc.h"
 #include "proto_disc.h"
 #include "pc_disc.h"
+#include "sr2_disc.h"
 #include "areas.h"
 #include "controls.h"
 #include "joystick.h"
@@ -37,7 +38,7 @@ enum
     ID_VSYNC_YES, ID_VSYNC_NO, ID_PILLAR_YES, ID_PILLAR_NO, ID_PGXP_YES, ID_PGXP_NO,
     ID_FILTERING, ID_AA, ID_AREA,
     ID_SKIP, ID_DITHER, ID_PRELOAD_YES, ID_PRELOAD_NO, ID_DEBUG_YES, ID_DEBUG_NO,
-    ID_LOG_YES, ID_LOG_NO, ID_DISCORD_YES, ID_DISCORD_NO, ID_DC_YES, ID_DC_NO, ID_PROTO_YES, ID_PROTO_NO, ID_MOV_DC, ID_MOV_PC, ID_MOV_PSX, ID_NOLB_YES, ID_NOLB_NO, ID_FPS, ID_CONTROLS, ID_JOYSTICK,
+    ID_LOG_YES, ID_LOG_NO, ID_DISCORD_YES, ID_DISCORD_NO, ID_DC_YES, ID_DC_NO, ID_SR2_YES, ID_SR2_NO, ID_MOV_DC, ID_MOV_PC, ID_MOV_PSX, ID_NOLB_YES, ID_NOLB_NO, ID_FPS, ID_CONTROLS, ID_JOYSTICK,
     ID_PARAMS, ID_PLAY, ID_UPDATE, ID_QOLS, ID_ACHIEVEMENTS, ID_FOCUS, ID_LOAD_EARLIER, ID_LOAD_LOST, ID_MODS, ID_BLEND, ID_GAME_VERSION,
     ID_EDITOR,
 };
@@ -446,15 +447,14 @@ static void build_ui(HWND hwnd)
         L"launcher asks where they are.");
     y += 36;
     yes_no_row(hwnd, L"Use DC Models", 336, y, 144, 484, ID_DC_YES,
-        L"EXPERIMENTAL: may cause visual artifacts or change how the game plays. "
         L"Draws Raziel and Kain with their more detailed models from the Dreamcast version. "
         L"Needs your own dump of the Dreamcast disc (the .gdi file and its track files) "
         L"in the dreamcast folder next to the game, or the folder you show the launcher.");
     y += 36;
-    yes_no_row(hwnd, L"Use Proto Assets", 336, y, 144, 484, ID_PROTO_YES,
-        L"Uses assets from the April 14, 1999 prototype that the July build lacks: the Spirit Glyph's own icon "
-        L"(with -uncut). Off unless that prototype is there: your own image of its disc in the proto folder "
-        L"(or a folder inside it, as Load Earlier Areas leaves it).");
+    yes_no_row(hwnd, L"Use SR2 Intro", 336, y, 144, 484, ID_SR2_YES,
+        L"Plays the intro movie of a new game from Soul Reaver 2's extras, sharper (640 x 480 MPEG-2) than the "
+        L"PlayStation's and the PC version's. Needs your own image of the PlayStation 2 disc of Soul Reaver 2 in "
+        L"the sr2 folder next to the game, or the folder you show the launcher.");
 
     /* the last rows of the box, just above QoLs and the buttons */
     y = 408;
@@ -472,7 +472,7 @@ static void build_ui(HWND hwnd)
     control(hwnd, L"BUTTON", L"QoLs", BS_PUSHBUTTON | WS_TABSTOP, 488, 496, 64, 26, ID_QOLS);
     tooltip(hwnd, GetDlgItem(hwnd, ID_QOLS), L"Quality-of-life options, such as keeping the enemies of the block puzzles from coming back.");
     control(hwnd, L"BUTTON", L"Mods", BS_PUSHBUTTON | WS_TABSTOP, 560, 496, 80, 26, ID_MODS);
-    tooltip(hwnd, GetDlgItem(hwnd, ID_MODS), L"Optional changes to the game, such as playing the intro movie from Soul Reaver 2.");
+    tooltip(hwnd, GetDlgItem(hwnd, ID_MODS), L"Optional changes to the game, from the mods folder next to it.");
 
     /* the prototypes' maps, for the Area list */
     control(hwnd, L"BUTTON", L"Load Earlier Areas", BS_PUSHBUTTON | WS_TABSTOP, 24, 496, 140, 26, ID_LOAD_EARLIER);
@@ -609,8 +609,6 @@ static void area_earlier_item(void)
     }
 }
 
-static void proto_assets_enable(void);
-
 static void show_settings(void)
 {
     int i;
@@ -718,9 +716,7 @@ static void show_settings(void)
     /* only on while the Dreamcast disc is in the dreamcast folder */
     yes_no_set(ID_DC_YES, settings.dcModels && dc_disc_locate(NULL, 0, NULL, 0));
 
-    /* only on, and only selectable, while the April disc is in the proto folder */
-    yes_no_set(ID_PROTO_YES, settings.protoAssets);
-    proto_assets_enable();
+    yes_no_set(ID_SR2_YES, settings.sr2Intro);
     {
         int movies = settings.gameMovies;
 
@@ -795,7 +791,7 @@ static void read_settings(void)
     settings.logging = yes_no_get(ID_LOG_YES);
     settings.discordPresence = yes_no_get(ID_DISCORD_YES);
     settings.dcModels = yes_no_get(ID_DC_YES);
-    settings.protoAssets = yes_no_get(ID_PROTO_YES);
+    settings.sr2Intro = yes_no_get(ID_SR2_YES);
     settings.gameMovies = movies_get();
     settings.fpsLimit = fps_values[combo_get(ID_FPS)];
 
@@ -950,7 +946,6 @@ static int proto_discs_found(HWND hwnd, const ProtoDisc *discs, int count, const
     ProtoDiscs wanted;
     char names[200] = "";
     wchar_t text[1000];
-    int found;
     int i;
 
     wanted.discs = discs;
@@ -974,9 +969,7 @@ static int proto_discs_found(HWND hwnd, const ProtoDisc *discs, int count, const
         L"and .bin, or the .bin alone), in one folder or in folders inside it. Load Earlier Areas can also unpack "
         L"them from their archives (.7z or .zip).",
         title, names, (count == 1) ? L"prototype" : L"prototypes", (count == 1) ? L"wasn't" : L"weren't");
-    found = find_folder(hwnd, &settings, FOLDER_PROTO, title, text, proto_discs_there, &wanted);
-    proto_assets_enable();
-    return found;
+    return find_folder(hwnd, &settings, FOLDER_PROTO, title, text, proto_discs_there, &wanted);
 }
 
 /* the Parameters box names `flag` (as a whole word) */
@@ -1015,16 +1008,6 @@ static int play(void)
     PROCESS_INFORMATION pi;
 
     if (!save())
-    {
-        return 0;
-    }
-
-    /* an experimental option: the player confirms */
-    if (settings.dcModels && (MessageBoxW(main_window,
-        L"\"Use DC Models\" is on.\n\nThis feature is still EXPERIMENTAL: it may cause visual artifacts or change how the "
-        L"game plays in ways it shouldn't, and is not recommended for a first run.\n\n"
-        L"Do you want to play with it on anyway?",
-        L"Experimental Features", MB_ICONWARNING | MB_YESNO | MB_DEFBUTTON2) != IDYES))
     {
         return 0;
     }
@@ -1246,19 +1229,10 @@ static int pc_found(void *ctx)
     return pc_disc_locate(NULL, 0);
 }
 
-/* Use Proto Assets can be chosen only while the April prototype is there */
-static void proto_assets_enable(void)
+static int sr2_found(void *ctx)
 {
-    HCURSOR old = SetCursor(LoadCursor(NULL, IDC_WAIT));
-    int found = proto_disc_locate(PROTO_DISC_APRIL, NULL, 0, NULL, 0);
-
-    SetCursor(old);
-    EnableWindow(GetDlgItem(main_window, ID_PROTO_YES), found);
-
-    if (!found)
-    {
-        yes_no_set(ID_PROTO_YES, 0);
-    }
+    (void)ctx;
+    return sr2_intro_locate(NULL, 0, NULL, NULL, NULL, 0);
 }
 
 static int dc_find(HWND hwnd, const wchar_t *title)
@@ -1284,15 +1258,13 @@ static LRESULT CALLBACK main_proc_options(HWND hwnd, UINT msg, WPARAM wp, LPARAM
         case ID_DC_NO:
             yes_no_set(ID_DC_YES, 0);
             return 0;
-        case ID_PROTO_YES:
-        {
-            static const ProtoDisc april[] = { PROTO_DISC_APRIL };
-
-            yes_no_set(ID_PROTO_YES, proto_discs_found(hwnd, april, COUNT(april), L"Use Proto Assets"));
+        case ID_SR2_YES:
+            yes_no_set(ID_SR2_YES, sr2_found(NULL) || find_folder(hwnd, &settings, FOLDER_SR2, L"Use SR2 Intro",
+                L"The intro movie comes from your own copy of Soul Reaver 2 for PlayStation 2, which has it among its "
+                L"extras: an image of its disc (the .iso file) wasn't found.", sr2_found, NULL));
             return 0;
-        }
-        case ID_PROTO_NO:
-            yes_no_set(ID_PROTO_YES, 0);
+        case ID_SR2_NO:
+            yes_no_set(ID_SR2_YES, 0);
             return 0;
         case ID_MOV_DC:
             if (dc_found(NULL) || dc_find(hwnd, L"Game Movies"))
@@ -1384,7 +1356,6 @@ static LRESULT CALLBACK main_proc_options(HWND hwnd, UINT msg, WPARAM wp, LPARAM
                 area_earlier_item();
                 combo_set(ID_AREA, COUNT(launcher_areas) + 1);
             }
-            proto_assets_enable();      /* it may have found the April prototype */
             return 0;
         case ID_EDITOR:
             open_editor();

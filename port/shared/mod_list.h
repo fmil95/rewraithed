@@ -18,8 +18,7 @@
 
 enum
 {
-    MOD_SR2_INTRO,      /* Soul Reaver 2's copy of the intro movie (port/src/sr2_movie.c) */
-    MOD_COUNT
+    MOD_COUNT           /* none for now */
 };
 
 typedef struct
@@ -35,6 +34,6 @@ typedef struct
     int folder;
 } PortMod;
 
-extern const PortMod port_mods[MOD_COUNT];
+extern const PortMod port_mods[MOD_COUNT + 1];     /* and an empty one at the end */
 
 #endif

@@ -95,7 +95,9 @@ static void describe(int row)
     {
         SetWindowTextW(ms->title, L"");
         SetWindowTextW(ms->author, L"");
-        SetWindowTextW(ms->description, L"Choose a mod in the list to read about it.");
+        SetWindowTextW(ms->description, (row_count() == 0) ?
+            L"There are no mods. Open Mods Folder shows where new ones go." :
+            L"Choose a mod in the list to read about it.");
         SetWindowTextW(ms->needs, L"");
         SetWindowTextW(ms->where, L"");
         return;
